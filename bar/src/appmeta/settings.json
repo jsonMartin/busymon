@@ -1,0 +1,402 @@
+{
+  "format_version": 1,
+  "version": 1,
+  "fields": {
+    "page_1": {
+      "type": "group",
+      "label": "Page 1",
+      "fields": {
+        "layout": {"type": "enum", "label": "Layout", "default": "three", "description": "A grid with a multi-series widget uses four columns.",
+          "options": [{"value": "full", "label": "Full width"}, {"value": "split", "label": "Split"}, {"value": "three", "label": "Three columns"}, {"value": "four", "label": "Four columns"}, {"value": "grid", "label": "2 x 2 grid"}]
+        },
+        "slot_1": {"type": "enum", "label": "Slot 1", "default": "cpu",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_2": {"type": "enum", "label": "Slot 2", "default": "gpu",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_3": {"type": "enum", "label": "Slot 3", "default": "ram",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_4": {"type": "enum", "label": "Slot 4", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "in_rotation": {"type": "boolean", "label": "Include in rotation", "default": true}
+      }
+    },
+    "page_2": {
+      "type": "group",
+      "label": "Page 2",
+      "fields": {
+        "layout": {"type": "enum", "label": "Layout", "default": "grid", "description": "A grid with a multi-series widget uses four columns.",
+          "options": [{"value": "full", "label": "Full width"}, {"value": "split", "label": "Split"}, {"value": "three", "label": "Three columns"}, {"value": "four", "label": "Four columns"}, {"value": "grid", "label": "2 x 2 grid"}]
+        },
+        "slot_1": {"type": "enum", "label": "Slot 1", "default": "cpu",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_2": {"type": "enum", "label": "Slot 2", "default": "gpu",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_3": {"type": "enum", "label": "Slot 3", "default": "ram",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_4": {"type": "enum", "label": "Slot 4", "default": "power",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "in_rotation": {"type": "boolean", "label": "Include in rotation", "default": true}
+      }
+    },
+    "page_3": {
+      "type": "group",
+      "label": "Page 3",
+      "fields": {
+        "layout": {"type": "enum", "label": "Layout", "default": "full", "description": "A grid with a multi-series widget uses four columns.",
+          "options": [{"value": "full", "label": "Full width"}, {"value": "split", "label": "Split"}, {"value": "three", "label": "Three columns"}, {"value": "four", "label": "Four columns"}, {"value": "grid", "label": "2 x 2 grid"}]
+        },
+        "slot_1": {"type": "enum", "label": "Slot 1", "default": "net",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_2": {"type": "enum", "label": "Slot 2", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_3": {"type": "enum", "label": "Slot 3", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_4": {"type": "enum", "label": "Slot 4", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "in_rotation": {"type": "boolean", "label": "Include in rotation", "default": true}
+      }
+    },
+    "page_4": {
+      "type": "group",
+      "label": "Page 4",
+      "fields": {
+        "layout": {"type": "enum", "label": "Layout", "default": "full", "description": "A grid with a multi-series widget uses four columns.",
+          "options": [{"value": "full", "label": "Full width"}, {"value": "split", "label": "Split"}, {"value": "three", "label": "Three columns"}, {"value": "four", "label": "Four columns"}, {"value": "grid", "label": "2 x 2 grid"}]
+        },
+        "slot_1": {"type": "enum", "label": "Slot 1", "default": "disk",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_2": {"type": "enum", "label": "Slot 2", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_3": {"type": "enum", "label": "Slot 3", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_4": {"type": "enum", "label": "Slot 4", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "in_rotation": {"type": "boolean", "label": "Include in rotation", "default": true}
+      }
+    },
+    "page_5": {
+      "type": "group",
+      "label": "Page 5",
+      "fields": {
+        "layout": {"type": "enum", "label": "Layout", "default": "full", "description": "A grid with a multi-series widget uses four columns.",
+          "options": [{"value": "full", "label": "Full width"}, {"value": "split", "label": "Split"}, {"value": "three", "label": "Three columns"}, {"value": "four", "label": "Four columns"}, {"value": "grid", "label": "2 x 2 grid"}]
+        },
+        "slot_1": {"type": "enum", "label": "Slot 1", "default": "temp",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_2": {"type": "enum", "label": "Slot 2", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_3": {"type": "enum", "label": "Slot 3", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_4": {"type": "enum", "label": "Slot 4", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "in_rotation": {"type": "boolean", "label": "Include in rotation", "default": true}
+      }
+    },
+    "cpu": {
+      "type": "group",
+      "label": "CPU",
+      "fields": {
+        "show": {"type": "boolean", "label": "Show widget", "default": true},
+        "mode": {"type": "enum", "label": "Color mode", "default": "usage",
+          "options": [{"value": "usage", "label": "Usage gradient"}, {"value": "fixed", "label": "Fixed"}, {"value": "thresholds", "label": "Thresholds"}]
+        },
+        "fixed": {"type": "color", "label": "Fixed color", "default": "#3DDC84"},
+        "low": {"type": "color", "label": "Low color", "default": "#3DDC84"},
+        "mid": {"type": "color", "label": "Mid color", "default": "#FFB000"},
+        "high": {"type": "color", "label": "High color", "default": "#FF3B30"},
+        "t1": {"type": "integer", "label": "Mid starts at (%)", "default": 50, "min": 0, "max": 100},
+        "t2": {"type": "integer", "label": "High starts at (%)", "default": 85, "min": 0, "max": 100}
+      }
+    },
+    "gpu": {
+      "type": "group",
+      "label": "GPU",
+      "fields": {
+        "show": {"type": "boolean", "label": "Show widget", "default": true},
+        "mode": {"type": "enum", "label": "Color mode", "default": "usage",
+          "options": [{"value": "usage", "label": "Usage gradient"}, {"value": "fixed", "label": "Fixed"}, {"value": "thresholds", "label": "Thresholds"}]
+        },
+        "fixed": {"type": "color", "label": "Fixed color", "default": "#3DDC84"},
+        "low": {"type": "color", "label": "Low color", "default": "#3DDC84"},
+        "mid": {"type": "color", "label": "Mid color", "default": "#FFB000"},
+        "high": {"type": "color", "label": "High color", "default": "#FF3B30"},
+        "t1": {"type": "integer", "label": "Mid starts at (%)", "default": 50, "min": 0, "max": 100},
+        "t2": {"type": "integer", "label": "High starts at (%)", "default": 85, "min": 0, "max": 100}
+      }
+    },
+    "ram": {
+      "type": "group",
+      "label": "RAM",
+      "fields": {
+        "show": {"type": "boolean", "label": "Show widget", "default": true},
+        "source": {"type": "enum", "label": "Reading", "default": "used", "description": "Memory used matches Activity Monitor's Memory Used. Memory pressure shows how hard the system is working to free memory and uses the Memory pressure widget's colors. Alternate switches readings every three seconds. On rotating pages, a rotation interval of 6 seconds or more shows both readings. RAM's Show widget still decides whether it appears.",
+          "options": [{"value": "used", "label": "Memory used"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "alternate", "label": "Alternate used and pressure"}]
+        },
+        "mode": {"type": "enum", "label": "Color mode", "default": "usage",
+          "options": [{"value": "usage", "label": "Usage gradient"}, {"value": "fixed", "label": "Fixed"}, {"value": "thresholds", "label": "Thresholds"}, {"value": "system", "label": "System state"}]
+        },
+        "fixed": {"type": "color", "label": "Fixed color", "default": "#3DDC84"},
+        "low": {"type": "color", "label": "Low color", "default": "#3DDC84"},
+        "mid": {"type": "color", "label": "Mid color", "default": "#FFB000"},
+        "high": {"type": "color", "label": "High color", "default": "#FF3B30"},
+        "t1": {"type": "integer", "label": "Mid starts at (%)", "default": 50, "min": 0, "max": 100},
+        "t2": {"type": "integer", "label": "High starts at (%)", "default": 85, "min": 0, "max": 100}
+      }
+    },
+    "power": {
+      "type": "group",
+      "label": "Power",
+      "fields": {
+        "show": {"type": "boolean", "label": "Show widget", "default": true},
+        "mode": {"type": "enum", "label": "Color mode", "default": "fixed",
+          "options": [{"value": "fixed", "label": "Fixed"}, {"value": "thresholds", "label": "Thresholds"}]
+        },
+        "fixed": {"type": "color", "label": "Fixed color", "default": "#3DDC84"},
+        "low": {"type": "color", "label": "Low color", "default": "#3DDC84"},
+        "mid": {"type": "color", "label": "Mid color", "default": "#FFB000"},
+        "high": {"type": "color", "label": "High color", "default": "#FF3B30"},
+        "t1": {"type": "integer", "label": "Mid starts at (W)", "default": 150, "min": 0, "max": 2147483647},
+        "t2": {"type": "integer", "label": "High starts at (W)", "default": 250, "min": 0, "max": 2147483647}
+      }
+    },
+    "disk": {
+      "type": "group",
+      "label": "SSD",
+      "fields": {
+        "show": {"type": "boolean", "label": "Show widget", "default": true},
+        "show_units": {"type": "boolean", "label": "Show units", "default": true, "description": "Off shows bare numbers in megabytes per second."},
+        "mode": {"type": "enum", "label": "Color mode", "default": "fixed",
+          "options": [{"value": "fixed", "label": "Fixed"}, {"value": "thresholds", "label": "Thresholds"}]
+        },
+        "fixed": {"type": "color", "label": "Fixed color", "default": "#4DA3FF"},
+        "low": {"type": "color", "label": "Low color", "default": "#3DDC84"},
+        "mid": {"type": "color", "label": "Mid color", "default": "#FFB000"},
+        "high": {"type": "color", "label": "High color", "default": "#FF3B30"},
+        "t1": {"type": "integer", "label": "Mid starts at (MB/s)", "default": 100, "min": 0, "max": 2147483647},
+        "t2": {"type": "integer", "label": "High starts at (MB/s)", "default": 200, "min": 0, "max": 2147483647}
+      }
+    },
+    "temp": {
+      "type": "group",
+      "label": "Temperatures",
+      "fields": {
+        "show": {"type": "boolean", "label": "Show widget", "default": true},
+        "units": {"type": "enum", "label": "Units", "default": "celsius", "description": "Thresholds stay in degrees C.",
+          "options": [{"value": "celsius", "label": "Celsius"}, {"value": "fahrenheit", "label": "Fahrenheit"}]
+        },
+        "show_units": {"type": "boolean", "label": "Show units", "default": true, "description": "Off shows only the degree sign."},
+        "mode": {"type": "enum", "label": "Color mode", "default": "thresholds",
+          "options": [{"value": "fixed", "label": "Fixed"}, {"value": "thresholds", "label": "Thresholds"}]
+        },
+        "fixed": {"type": "color", "label": "Fixed color", "default": "#C77DFF"},
+        "low": {"type": "color", "label": "Low color", "default": "#3DDC84"},
+        "mid": {"type": "color", "label": "Mid color", "default": "#FFB000"},
+        "high": {"type": "color", "label": "High color", "default": "#FF3B30"},
+        "t1": {"type": "integer", "label": "Mid starts at (deg C)", "default": 70, "min": -273, "max": 2147483647},
+        "t2": {"type": "integer", "label": "High starts at (deg C)", "default": 85, "min": -273, "max": 2147483647}
+      }
+    },
+    "net": {
+      "type": "group",
+      "label": "Network",
+      "fields": {
+        "show": {"type": "boolean", "label": "Show widget", "default": true},
+        "units": {"type": "enum", "label": "Units", "default": "bytes", "description": "Bytes per second match Activity Monitor. Bits per second match internet speeds. Thresholds stay in kB/s.",
+          "options": [{"value": "bytes", "label": "Bytes (KB/s, MB/s)"}, {"value": "bits", "label": "Bits (Kb/s, Mb/s)"}]
+        },
+        "show_units": {"type": "boolean", "label": "Show units", "default": true, "description": "Off shows bare numbers in megabytes or megabits per second."},
+        "mode": {"type": "enum", "label": "Color mode", "default": "fixed",
+          "options": [{"value": "fixed", "label": "Fixed"}, {"value": "thresholds", "label": "Thresholds"}]
+        },
+        "fixed": {"type": "color", "label": "Fixed color", "default": "#C77DFF"},
+        "low": {"type": "color", "label": "Low color", "default": "#3DDC84"},
+        "mid": {"type": "color", "label": "Mid color", "default": "#FFB000"},
+        "high": {"type": "color", "label": "High color", "default": "#FF3B30"},
+        "t1": {"type": "integer", "label": "Mid starts at (kB/s)", "default": 500, "min": 0, "max": 2147483647},
+        "t2": {"type": "integer", "label": "High starts at (kB/s)", "default": 1500, "min": 0, "max": 2147483647}
+      }
+    },
+    "pressure": {
+      "type": "group",
+      "label": "Memory pressure",
+      "fields": {
+        "show": {"type": "boolean", "label": "Show widget", "default": true},
+        "mode": {"type": "enum", "label": "Color mode", "default": "system",
+          "options": [{"value": "fixed", "label": "Fixed"}, {"value": "thresholds", "label": "Thresholds"}, {"value": "system", "label": "System state"}]
+        },
+        "fixed": {"type": "color", "label": "Fixed color", "default": "#3DDC84"},
+        "low": {"type": "color", "label": "Low color", "default": "#3DDC84"},
+        "mid": {"type": "color", "label": "Mid color", "default": "#FFB000"},
+        "high": {"type": "color", "label": "High color", "default": "#FF3B30"},
+        "t1": {"type": "integer", "label": "Mid starts at (%)", "default": 60, "min": 0, "max": 100},
+        "t2": {"type": "integer", "label": "High starts at (%)", "default": 85, "min": 0, "max": 100}
+      }
+    },
+    "fans": {
+      "type": "group",
+      "label": "Fans",
+      "fields": {
+        "show": {"type": "boolean", "label": "Show widget", "default": true},
+        "mode": {"type": "enum", "label": "Color mode", "default": "fixed",
+          "options": [{"value": "fixed", "label": "Fixed"}, {"value": "thresholds", "label": "Thresholds"}]
+        },
+        "fixed": {"type": "color", "label": "Fixed color", "default": "#4DA3FF"},
+        "low": {"type": "color", "label": "Low color", "default": "#3DDC84"},
+        "mid": {"type": "color", "label": "Mid color", "default": "#FFB000"},
+        "high": {"type": "color", "label": "High color", "default": "#FF3B30"},
+        "t1": {"type": "integer", "label": "Mid starts at (RPM)", "default": 2000, "min": 0, "max": 2147483647},
+        "t2": {"type": "integer", "label": "High starts at (RPM)", "default": 3000, "min": 0, "max": 2147483647}
+      }
+    },
+    "cores": {
+      "type": "group",
+      "label": "Per-core CPU",
+      "fields": {
+        "show": {"type": "boolean", "label": "Show widget", "default": true},
+        "mode": {"type": "enum", "label": "Color mode", "default": "usage",
+          "options": [{"value": "usage", "label": "Usage gradient"}, {"value": "fixed", "label": "Fixed"}, {"value": "thresholds", "label": "Thresholds"}]
+        },
+        "fixed": {"type": "color", "label": "Fixed color", "default": "#3DDC84"},
+        "low": {"type": "color", "label": "Low color", "default": "#3DDC84"},
+        "mid": {"type": "color", "label": "Mid color", "default": "#FFB000"},
+        "high": {"type": "color", "label": "High color", "default": "#FF3B30"},
+        "t1": {"type": "integer", "label": "Mid starts at (%)", "default": 50, "min": 0, "max": 100},
+        "t2": {"type": "integer", "label": "High starts at (%)", "default": 85, "min": 0, "max": 100}
+      }
+    },
+    "power_split": {
+      "type": "group",
+      "label": "Power split",
+      "fields": {
+        "show": {"type": "boolean", "label": "Show widget", "default": true},
+        "mode": {"type": "enum", "label": "Color mode", "default": "per_part",
+          "options": [{"value": "per_part", "label": "Per part"}, {"value": "fixed", "label": "Fixed"}, {"value": "thresholds", "label": "Thresholds"}]
+        },
+        "fixed": {"type": "color", "label": "Fixed color", "default": "#FFB000"},
+        "low": {"type": "color", "label": "Low color", "default": "#3DDC84"},
+        "mid": {"type": "color", "label": "Mid color", "default": "#FFB000"},
+        "high": {"type": "color", "label": "High color", "default": "#FF3B30"},
+        "t1": {"type": "integer", "label": "Mid starts at (W)", "default": 30, "min": 0, "max": 2147483647},
+        "t2": {"type": "integer", "label": "High starts at (W)", "default": 50, "min": 0, "max": 2147483647}
+      }
+    },
+    "rotation": {
+      "type": "group",
+      "label": "Rotation",
+      "fields": {
+        "mode": {"type": "enum", "label": "Rotate by", "default": "pages", "description": "Pairs and single widgets follow the order of your pages. Widgets only on pages left out of rotation come last, reachable with the dial. Press Start on the Bar to turn rotation off or on.",
+          "options": [{"value": "pages", "label": "Configured pages"}, {"value": "pairs", "label": "Widget pairs"}, {"value": "single", "label": "Single widgets"}]
+        },
+        "dwell": {"type": "integer", "label": "Seconds per page", "default": 5, "min": 2, "max": 60}
+      }
+    },
+    "page_6": {
+      "type": "group",
+      "label": "Page 6",
+      "fields": {
+        "layout": {"type": "enum", "label": "Layout", "default": "full", "description": "A grid with a multi-series widget uses four columns.",
+          "options": [{"value": "full", "label": "Full width"}, {"value": "split", "label": "Split"}, {"value": "three", "label": "Three columns"}, {"value": "four", "label": "Four columns"}, {"value": "grid", "label": "2 x 2 grid"}]
+        },
+        "slot_1": {"type": "enum", "label": "Slot 1", "default": "cores",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_2": {"type": "enum", "label": "Slot 2", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_3": {"type": "enum", "label": "Slot 3", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_4": {"type": "enum", "label": "Slot 4", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "in_rotation": {"type": "boolean", "label": "Include in rotation", "default": true}
+      }
+    },
+    "page_7": {
+      "type": "group",
+      "label": "Page 7",
+      "fields": {
+        "layout": {"type": "enum", "label": "Layout", "default": "full", "description": "A grid with a multi-series widget uses four columns.",
+          "options": [{"value": "full", "label": "Full width"}, {"value": "split", "label": "Split"}, {"value": "three", "label": "Three columns"}, {"value": "four", "label": "Four columns"}, {"value": "grid", "label": "2 x 2 grid"}]
+        },
+        "slot_1": {"type": "enum", "label": "Slot 1", "default": "pressure",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_2": {"type": "enum", "label": "Slot 2", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_3": {"type": "enum", "label": "Slot 3", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_4": {"type": "enum", "label": "Slot 4", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "in_rotation": {"type": "boolean", "label": "Include in rotation", "default": true}
+      }
+    },
+    "page_8": {
+      "type": "group",
+      "label": "Page 8",
+      "fields": {
+        "layout": {"type": "enum", "label": "Layout", "default": "full", "description": "A grid with a multi-series widget uses four columns.",
+          "options": [{"value": "full", "label": "Full width"}, {"value": "split", "label": "Split"}, {"value": "three", "label": "Three columns"}, {"value": "four", "label": "Four columns"}, {"value": "grid", "label": "2 x 2 grid"}]
+        },
+        "slot_1": {"type": "enum", "label": "Slot 1", "default": "power_split",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_2": {"type": "enum", "label": "Slot 2", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_3": {"type": "enum", "label": "Slot 3", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_4": {"type": "enum", "label": "Slot 4", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "in_rotation": {"type": "boolean", "label": "Include in rotation", "default": true}
+      }
+    },
+    "page_9": {
+      "type": "group",
+      "label": "Page 9",
+      "fields": {
+        "layout": {"type": "enum", "label": "Layout", "default": "full", "description": "A grid with a multi-series widget uses four columns.",
+          "options": [{"value": "full", "label": "Full width"}, {"value": "split", "label": "Split"}, {"value": "three", "label": "Three columns"}, {"value": "four", "label": "Four columns"}, {"value": "grid", "label": "2 x 2 grid"}]
+        },
+        "slot_1": {"type": "enum", "label": "Slot 1", "default": "fans",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_2": {"type": "enum", "label": "Slot 2", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_3": {"type": "enum", "label": "Slot 3", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "slot_4": {"type": "enum", "label": "Slot 4", "default": "none",
+          "options": [{"value": "none", "label": "Empty"}, {"value": "cpu", "label": "CPU"}, {"value": "gpu", "label": "GPU"}, {"value": "ram", "label": "RAM"}, {"value": "power", "label": "Power"}, {"value": "disk", "label": "SSD"}, {"value": "temp", "label": "Temperatures"}, {"value": "net", "label": "Network"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "fans", "label": "Fans"}, {"value": "cores", "label": "Per-core CPU"}, {"value": "power_split", "label": "Power split"}]
+        },
+        "in_rotation": {"type": "boolean", "label": "Include in rotation", "default": true}
+      }
+    }
+  }
+}

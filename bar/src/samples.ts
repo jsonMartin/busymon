@@ -1,0 +1,297 @@
+import { WIDGETS } from "./settings";
+import type { Page, RamSource, Widget } from "./settings";
+
+export const POLL_MS = 1000;
+export const LATE_MS = 1500;
+// A sample can be a second old when it is fetched and the Bar fetches once a second, so a healthy reading
+// reaches about 2 s of age before the next one replaces it.
+export const STALE_MS = 3000;
+export const MAX_IDS = 48;
+export const HISTORY_SIZE = 72;
+export const MEMORY_PRESSURE_LEVEL = "mem.pressure.level";
+export const CATALOGUE = "http://10.0.4.21:47210/v2/metrics";
+const SAMPLES = "http://10.0.4.21:47210/v2/samples";
+const ID = /^[a-z0-9_-]+(?:\.[a-z0-9_-]+){0,2}$/;
+
+type Candidate = { ids: readonly string[]; label?: string };
+type MetricFamily = "fans" | "cores";
+const WIDGET_METRICS: Record<Exclude<Widget, MetricFamily>, readonly Candidate[]> = {
+  cpu: [{ ids: ["cpu"] }],
+  gpu: [{ ids: ["gpu"] }],
+  ram: [{ ids: ["mem.used"] }],
+  power: [{ ids: ["power.sys"], label: "PWR" }, { ids: ["power.chip"], label: "CHIP" }],
+  disk: [{ ids: ["disk.0.r", "disk.0.w"], label: "SSD" }, { ids: ["disk.r", "disk.w"], label: "DISK I/O" }],
+  temp: [{ ids: ["temp.cpu", "temp.gpu"] }],
+  net: [{ ids: ["net.tx", "net.rx"] }],
+  pressure: [{ ids: ["mem.pressure"] }],
+  power_split: [{ ids: ["power.cpu", "power.gpu", "power.ane", "power.dram"] }],
+};
+
+export function familyMetricIds(metrics: ReadonlyMap<string, Metric>, widget: MetricFamily): string[] {
+  const ids: string[] = [];
+  for (const [id, metric] of metrics) {
+    const matches = widget === "fans" ? metric.name === "hw.fan.speed"
+      : metric.name === "system.cpu.utilization" && metric.logicalNumber !== undefined;
+    if (matches) ids.push(id);
+  }
+  return ids;
+}
+
+export function pageMetricIds(
+  pages: readonly Page[], metrics: ReadonlyMap<string, Metric> = EMPTY_METRICS, ramSource?: RamSource,
+): string[] {
+  const slots = new Set(pages.flatMap((page) => page.slots));
+  if (ramSource === "alternate" && slots.has("ram")) slots.add("pressure");
+  const ids: string[] = [];
+  for (const widget of WIDGETS) {
+    if (!slots.has(widget) || widget === "fans" || widget === "cores") continue;
+    for (const candidate of WIDGET_METRICS[widget]) ids.push(...candidate.ids);
+  }
+  if ((slots.has("ram") || slots.has("pressure")) && metrics.has(MEMORY_PRESSURE_LEVEL)) {
+    ids.push(MEMORY_PRESSURE_LEVEL);
+  }
+  // Keep all fixed-series widgets in the projection before filling the family slots.
+  if (slots.has("fans")) {
+    const fans = familyMetricIds(metrics, "fans");
+    const compact = pages.some((page) => page.layout !== "full" && page.slots.includes("fans"));
+    ids.push(...(compact ? fans : fans.slice(0, 2)));
+  }
+  if (slots.has("cores")) ids.push(...familyMetricIds(metrics, "cores"));
+  return [...new Set(ids)].slice(0, MAX_IDS);
+}
+
+export type Reading = readonly (number | null)[];
+type HistoryRow = readonly [position: number, ...columns: (number | null)[]];
+type Metric = { name: string; unit: string; max?: number; logicalNumber?: number; fanNumber?: string };
+type Catalogue = { epoch: number; metrics: Map<string, Metric> };
+const EMPTY_METRICS: ReadonlyMap<string, Metric> = new Map();
+
+export type Frame = {
+  current: Reading | undefined;
+  latest: Reading | undefined;
+  history: readonly (HistoryRow | undefined)[];
+  recent: readonly HistoryRow[];
+  columns: ReadonlyMap<string, number>;
+  metrics: ReadonlyMap<string, Metric>;
+  ramTotal: number | undefined;
+};
+
+export function widgetSource(frame: Frame, widget: keyof typeof WIDGET_METRICS): Candidate | undefined {
+  const candidates = WIDGET_METRICS[widget];
+  if (candidates.length === 1) return candidates[0];
+  return candidates.find(({ ids }) => ids.some((id) => {
+    const index = frame.columns.get(id);
+    return index !== undefined && (frame.latest?.[index] != null ||
+      frame.recent.some((row) => row[index + 1] != null));
+  }));
+}
+
+function object(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Invalid feed response");
+  }
+  return value as Record<string, unknown>;
+}
+
+function cursor(value: unknown): number {
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return value;
+  throw new Error("Invalid sample cursor, epoch or age");
+}
+
+function metricId(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 32 && ID.test(value);
+}
+
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, i) => id === b[i]);
+}
+
+function reading(columns: unknown, offset: 0 | 1, descriptors: (Metric | undefined)[]): Reading {
+  if (!Array.isArray(columns) || columns.length !== descriptors.length + offset) {
+    throw new Error("Invalid sample columns");
+  }
+  for (const [column, metric] of descriptors.entries()) {
+    const value: unknown = columns[column + offset];
+    if (value === null) continue;
+    const ratio = metric?.name === "system.cpu.utilization" || metric?.name === "hw.gpu.utilization" ||
+      metric?.name === "busymon.memory.pressure";
+    const nonnegative = ratio || metric?.unit === "By" || metric?.unit === "By/s" ||
+      metric?.unit === "W" || metric?.unit === "rpm";
+    if (typeof value !== "number" || !Number.isFinite(value) ||
+        (nonnegative && value < 0) || (ratio && value > 1)) {
+      throw new Error("Invalid metric value");
+    }
+  }
+  return columns;
+}
+
+export class SampleWindow {
+  private requested: string[] = [];
+  private catalogue: Catalogue | undefined;
+  private last = 0;
+  private sampledAt: number | undefined;
+  // Outlives projection resets so a delayed copy of an already-seen sample cannot look newer.
+  private seen: { epoch: number; last: number; at: number } | undefined;
+  private current: Reading | undefined;
+  private cols: string[] | undefined;
+  private columns = new Map<string, number>();
+  private rows = new Array<HistoryRow | undefined>(HISTORY_SIZE);
+
+  readonly step: 1 | 5;
+
+  constructor(step: 1 | 5 = 1) {
+    this.step = step;
+  }
+
+  configure(ids: string[]): void {
+    const requested = ids.slice(0, MAX_IDS);
+    if (sameIds(this.requested, requested)) return;
+    this.requested = requested;
+    this.reset();
+  }
+
+  configurePages(pages: readonly Page[], ramSource?: RamSource): void {
+    const metrics = this.metrics;
+    const ids = pageMetricIds(pages, metrics, ramSource);
+    // One registered metric keeps feed freshness measurable even with no widget readings.
+    const fallback = metrics.keys().next().value;
+    this.configure(fallback === undefined || ids.some((id) => metrics.has(id)) ? ids : [fallback]);
+  }
+
+  get metrics(): ReadonlyMap<string, Metric> {
+    return this.catalogue?.metrics ?? EMPTY_METRICS;
+  }
+
+  private reset(): void {
+    this.last = 0;
+    this.sampledAt = undefined;
+    this.current = undefined;
+    this.cols = undefined;
+    this.columns = new Map();
+    this.rows.fill(undefined);
+  }
+
+  url(): string {
+    const catalogue = this.catalogue;
+    if (!catalogue || !this.requested.some((id) => catalogue.metrics.has(id))) return CATALOGUE;
+    const query = `${SAMPLES}?step=${this.step}&m=${this.requested.join(",")}`;
+    return this.cols && this.last > 0 ? `${query}&after=${this.last}` : query;
+  }
+
+  acceptCatalogue(body: unknown): void {
+    const data = object(body);
+    if (data.v !== 2 || !Array.isArray(data.metrics)) throw new Error("Invalid metric catalogue");
+    const epoch = cursor(data.epoch);
+    const metrics = new Map<string, Metric>();
+    for (const value of data.metrics) {
+      const { id, name, unit, max, attrs } = object(value);
+      if (!metricId(id) || typeof name !== "string" || typeof unit !== "string" || metrics.has(id)) {
+        throw new Error("Invalid metric descriptor");
+      }
+      const ceiling = typeof max === "number" && Number.isFinite(max) && max > 0 ? max : undefined;
+      const attributes = (attrs && typeof attrs === "object" ? attrs : {}) as Record<string, unknown>;
+      const core = attributes["cpu.logical_number"];
+      const hardware = attributes["hw.id"];
+      metrics.set(id, {
+        name, unit, max: ceiling,
+        logicalNumber: typeof core === "number" && Number.isSafeInteger(core) && core >= 0 ? core : undefined,
+        fanNumber: typeof hardware === "string" ? /^fan(\d+)$/.exec(hardware)?.[1] : undefined,
+      });
+    }
+    if (this.catalogue?.epoch !== epoch) this.reset();
+    this.catalogue = { epoch, metrics };
+  }
+
+  accept(body: unknown, arrivedAt: number): boolean {
+    const data = object(body);
+    if (!this.catalogue || data.v !== 2 || data.step !== this.step) {
+      throw new Error("Unsupported sample version or step");
+    }
+    if (cursor(data.epoch) !== this.catalogue.epoch) {
+      this.catalogue = undefined;
+      this.reset();
+      return false;
+    }
+
+    const { cols, missing, rows } = data;
+    if (!Array.isArray(cols) || !Array.isArray(missing) || !Array.isArray(rows) || rows.length > HISTORY_SIZE) {
+      throw new Error("Invalid sample history");
+    }
+    const known = new Set(cols);
+    const unknown = new Set(missing);
+    if (!sameIds(this.requested.filter((id) => known.has(id)), cols) ||
+        unknown.size !== missing.length || missing.some((id) => !this.requested.includes(id)) ||
+        cols.length + missing.length !== this.requested.length ||
+        cols.some((id) => unknown.has(id))) {
+      throw new Error("Invalid sample projection");
+    }
+    if (this.cols && !sameIds(this.cols, cols)) {
+      // Rows from a different projection cannot supply an incremental window.
+      this.reset();
+      return false;
+    }
+
+    const last = cursor(data.last);
+    const age = data.age === null ? null : cursor(data.age);
+    if (last < this.last) throw new Error("Sample cursor moved backwards");
+    const descriptors = cols.map((id) => this.catalogue?.metrics.get(id));
+    const current = reading(data.cur, 0, descriptors);
+    let previous = Math.max(this.last, last - HISTORY_SIZE);
+    for (const entry of rows) {
+      const row = reading(entry, 1, descriptors);
+      const position = cursor(row[0]);
+      if (position <= previous || position > last) throw new Error("Invalid sample row position");
+      previous = position;
+    }
+
+    for (let i = Math.max(this.last + 1, last - HISTORY_SIZE + 1); i <= last; i++) {
+      this.rows[i % HISTORY_SIZE] = undefined;
+    }
+    // Retain the validated rows so the Bar stores one copy of the history.
+    for (const row of rows as HistoryRow[]) this.rows[row[0] % HISTORY_SIZE] = row;
+    if (!this.cols) this.columns = new Map(cols.map((id, index) => [id, index]));
+    this.cols = cols;
+    this.last = last;
+    this.current = current;
+    // The companion measures age as it answers, so arrival minus age ignores request latency. A delayed
+    // repeat of the same sample estimates the same moment later, so it cannot make that sample look newer.
+    const estimate = age === null ? undefined : arrivedAt - age;
+    const seen = this.seen?.epoch === this.catalogue.epoch && this.seen.last === last ? this.seen.at : undefined;
+    this.sampledAt = estimate === undefined || seen === undefined ? estimate : Math.min(seen, estimate);
+    if (this.sampledAt !== undefined) this.seen = { epoch: this.catalogue.epoch, last, at: this.sampledAt };
+    return this.sampledAt !== undefined;
+  }
+
+  get sampleTime(): number | undefined {
+    return this.sampledAt;
+  }
+
+  frame(now: number): Frame {
+    const age = this.sampledAt === undefined ? 0 : now - this.sampledAt;
+    const gaps = Math.min(HISTORY_SIZE, Math.max(0, Math.floor((age - STALE_MS) / (POLL_MS * this.step)) + 1));
+    const history = Array.from({ length: HISTORY_SIZE }, (_, index) => {
+      const distance = HISTORY_SIZE - 1 - index - gaps;
+      const position = this.last - distance;
+      if (distance < 0 || position <= 0) return undefined;
+      return this.rows[position % HISTORY_SIZE];
+    });
+    const recent: HistoryRow[] = [];
+    const latest = this.sampledAt === undefined ? undefined : this.current;
+    // Use companion ticks for source selection and local age for dashes and graph gaps.
+    if (latest && this.step === 1) {
+      for (let position = this.last; position > Math.max(0, this.last - 3); position--) {
+        const row = this.rows[position % HISTORY_SIZE];
+        if (row) recent.push(row);
+      }
+    }
+    return {
+      current: age >= STALE_MS ? undefined : latest,
+      latest,
+      history,
+      recent,
+      columns: this.columns,
+      metrics: this.metrics,
+      ramTotal: this.catalogue?.metrics.get("mem.used")?.max,
+    };
+  }
+}

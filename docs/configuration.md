@@ -1,0 +1,167 @@
+# Configuration and pages
+
+BusyMon's settings live in the Bar's own settings for the app. There are two ways in:
+
+- **On the Bar.** Switch the mode selector to **Apps**, start BusyMon and select **Setup**. Press **Back** when you are done; settings are saved automatically.
+- **In the web interface.** Connect the Bar by USB, open `http://10.0.4.20`, go to the **Apps** tab and click BusyMon. If BusyMon is running, click **Restart** to apply your changes.
+
+Use **Setup** on the Bar for layouts, widgets, switches and levels. The colors themselves can only be edited in the web interface.
+
+These are the steps in BUSY's guide, [Manage apps on BUSY Bar](https://docs.busy.app/bar/apps-and-integrations/manage-apps). The dial and buttons work in BusyMon itself; see [Controls](#controls).
+
+- [Pages and layouts](#pages-and-layouts)
+- [Widgets](#widgets)
+- [Units](#units)
+- [Colors and thresholds](#colors-and-thresholds)
+- [Rotation](#rotation)
+- [Controls](#controls)
+- [DEMO and NO MAC](#demo-and-no-mac)
+
+## Pages and layouts
+
+BusyMon has nine pages. Each page has a layout and a widget for each slot in that layout.
+
+| Layout | Slots | Good for |
+| --- | --- | --- |
+| Full width | 1 | One widget with the longest history and the most detail |
+| Split | 2 | Two widgets side by side |
+| Three columns | 3 | The default first page |
+| Four columns | 4 | The most widgets with graphs |
+| 2 x 2 grid | 4 | Four readings with current-value meters |
+
+![The five layouts, each shown on the Bar's display, and the eleven widgets](media/feature-layouts.png)
+
+A 2 x 2 grid holds single-reading widgets. If a grid page contains a widget with more than one series (network, SSD, temperatures, fans, per-core CPU or power split), BusyMon shows that page as four columns instead.
+
+Out of the box:
+
+| Page | Layout | Widgets |
+| --- | --- | --- |
+| 1 | Three columns | CPU, GPU, RAM |
+| 2 | 2 x 2 grid | CPU, GPU, RAM, Power |
+| 3 | Full width | Network |
+| 4 | Full width | SSD |
+| 5 | Full width | Temperatures |
+| 6 | Full width | Per-core CPU |
+| 7 | Full width | Memory pressure |
+| 8 | Full width | Power split |
+| 9 | Full width | Fans |
+
+BusyMon opens on page 1. Later, it reopens on the page you last turned to with the dial or left with Back.
+
+Each page has an **Include in rotation** switch. When rotation goes by configured pages, a page with the switch off is skipped by automatic rotation and stays reachable with the dial. Rotation by widget pair or single widget regroups the widgets: a widget found only on pages with the switch off is skipped by automatic rotation and stays reachable with the dial, and a widget that also sits on an included page still rotates.
+
+## Widgets
+
+Any widget can go in any slot. A slot can also be **Empty**.
+
+| Widget | Shows |
+| --- | --- |
+| CPU | Overall CPU utilization |
+| Per-core CPU | Current utilization as a bar per logical core, grouped when there are more cores than fit |
+| GPU | GPU utilization |
+| RAM | Memory used, as Activity Monitor reports it, or memory pressure. Choose with the widget's **Reading** setting. |
+| Memory pressure | The system's memory pressure reading |
+| Power | System power in watts, or chip power when system power is unavailable |
+| Power split | Power by component |
+| SSD | Read and write rates |
+| Temperatures | CPU and GPU temperatures |
+| Fans | Fan speeds |
+| Network | Receive and transmit rates |
+
+Which readings are available depends on your Mac. See [Readings on a Mac](companion.md#readings-on-a-mac). A series with no readings has no graph, and missing samples leave gaps in a graph.
+
+Each widget has a **Show widget** switch. Turning it off clears the slots assigned to that widget. A RAM slot whose **Reading** is memory pressure still follows RAM's switch and uses the memory pressure colors. A page with no widgets left is skipped.
+
+| | |
+| --- | --- |
+| ![SSD page with read and write rates and a line graph](media/screens/4.png)<br>SSD, full width | ![Per-core CPU page with one bar per core](media/screens/6.png)<br>Per-core CPU |
+| ![Fans page with fan speeds](media/screens/7.png)<br>Fans | ![CPU, GPU and RAM tiles in fixed colors](media/screens/8.png)<br>CPU, GPU and RAM in fixed colors |
+
+Catalog screenshots from the BUSY Bar Emulator, enlarged ten times, with simulated DEMO readings.
+
+## Units
+
+| Widget | Setting | Choices |
+| --- | --- | --- |
+| Network | **Units** | Bytes (KB/s, MB/s) or bits (Kb/s, Mb/s) |
+| Temperatures | **Units** | Celsius or Fahrenheit |
+| Network, SSD, Temperatures | **Show units** | On or off |
+
+With **Show units** on, full-width network and SSD readings rescale to K, M or G with their unit, such as `2.1MB` or `340Kb`, and temperatures show `°C` or `°F` where they fit. Narrower tiles show megabytes or megabits per second, and switch to gigabytes or gigabits, such as `1G`, when the number does not fit.
+
+Thresholds stay in kB/s, MB/s and degrees Celsius whichever display units you choose.
+
+Network and SSD graphs scale to the busiest second on screen, with a small floor so an idle Mac stays flat.
+
+## Colors and thresholds
+
+By default, color tells you how hard something is working.
+
+- **CPU, GPU, per-core bars and RAM** stay green up to 30%, then shade toward amber at 50% and red at 85%. RAM follows the percentage of memory used. Each graph column takes the color of its own reading.
+- **Memory pressure** uses the system's reported pressure level for color.
+- **Power** uses a fixed color.
+- **Temperature readings** turn amber at 70 °C and red at 85 °C. CPU keeps purple and GPU blue for their labels and graph lines.
+
+Each widget has a **Color mode**:
+
+| Color mode | What it does |
+| --- | --- |
+| Usage gradient | CPU, per-core CPU, GPU and RAM only: your low, mid and high colors, with the low color held up to 30% (or up to the mid level, if that is lower) before it shades toward mid and high |
+| Fixed | One color you choose. A widget with two series, such as network, uses it for the first series and a color derived from it for the second. |
+| Thresholds | Your own low, mid and high colors, with the levels where mid and high start. The shading follows them. |
+| System state | RAM and memory pressure only: follow the system's reported pressure level |
+
+Defaults for each widget:
+
+| Widget | Default color mode | Mid starts at | High starts at |
+| --- | --- | --- | --- |
+| CPU | Usage gradient | 50% | 85% |
+| Per-core CPU | Usage gradient | 50% | 85% |
+| GPU | Usage gradient | 50% | 85% |
+| RAM | Usage gradient | 50% | 85% |
+| Memory pressure | System state | 60% | 85% |
+| Temperatures | Thresholds | 70 °C | 85 °C |
+| Power | Fixed | 150 W | 250 W |
+| Power split | Fixed | 30 W | 50 W |
+| SSD | Fixed | 100 MB/s | 200 MB/s |
+| Network | Fixed | 500 kB/s | 1500 kB/s |
+| Fans | Fixed | 2000 RPM | 3000 RPM |
+
+A widget's levels apply only while its color mode is **Thresholds** or **Usage gradient**. For a widget that defaults to Fixed or System state, switch the mode first.
+
+On network, SSD and temperature pages, thresholds color only the readings, so each line keeps its own color.
+
+## Rotation
+
+BusyMon rotates pages every five seconds by default. The **Rotation** settings are:
+
+| Setting | Choices |
+| --- | --- |
+| **Rotate by** | Configured pages, widget pairs, or single widgets |
+| **Seconds per page** | 2 to 60 |
+
+You can also set the interval on the Bar. Press Start to turn rotation on, then turn the dial while **ROTATE ON** is showing: clockwise for a longer interval, counterclockwise for a shorter one, from 2 to 60 seconds. Each turn updates the notice and keeps it open for another moment. BusyMon remembers the dial setting when the notice closes or you press Back. Changing the interval in the Bar's settings replaces the dial setting.
+
+## Controls
+
+| Control | Action |
+| --- | --- |
+| Dial | Turn to switch pages. The page stays for a full rotation interval after each turn. While **ROTATE ON** is showing, turn clockwise for a longer interval or counterclockwise for a shorter one. |
+| Start | While readings are showing, turn automatic rotation off or on. BusyMon remembers the choice. When you turn rotation on, you can adjust the interval until the **ROTATE ON** notice closes. |
+| OK | Leave DEMO for the **NO MAC** screen, or start DEMO from it. |
+| Back | Exit BusyMon. It reopens on the same page. |
+
+## DEMO and NO MAC
+
+The first time BusyMon opens, it shows a short welcome.
+
+When BusyMon starts and the companion does not answer, it starts **DEMO** after about three seconds. DEMO uses simulated readings and labels every screen that shows them. BusyMon returns to live readings when it receives a current sample from the companion.
+
+Press OK in DEMO for **NO MAC**, which alternates between a reminder to run the companion and a hint for returning to the demo. Press OK again to go back to DEMO.
+
+If the companion stops answering while BusyMon shows live readings, **NO MAC** appears when the newest sample is 15 seconds old.
+
+| | |
+| --- | --- |
+| ![NO MAC screen with a reminder to run the companion](media/screens/9.png)<br>NO MAC: run the companion | ![NO MAC screen with the hint that OK returns to DEMO](media/screens/10.png)<br>NO MAC: OK returns to DEMO |

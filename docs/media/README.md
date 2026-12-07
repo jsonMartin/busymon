@@ -1,0 +1,28 @@
+# Media
+
+Every image in the README and docs lives here under a fixed name. To swap one, replace the file and keep the name. Then update the caption and alt text for that image if what it shows has changed.
+
+| File | Used in | What it is now | Swap for |
+| --- | --- | --- | --- |
+| `tour.gif` | README hero | The final promo video as a GIF: 29.5 seconds, 960 x 540, 12 frames a second. Simulated readings. | A newer cut of the video. See below. |
+| `feature-live.png` | README, "Why BusyMon" | Promo still 2: CPU, GPU and RAM tiles | A newer still |
+| `feature-colors.png` | README, "Why BusyMon" | Promo still 3: color follows utilization, with the 1.0.0 default levels in its legend | A newer still |
+| `feature-thresholds.png` | README, "Why BusyMon" | Promo still 4: custom threshold colors | A newer still |
+| `feature-layouts.png` | README, "Why BusyMon", and the configuration guide | Promo still 5: the five layouts | A newer still |
+| `screens/1.png` to `screens/10.png` | README and the configuration guide | The catalog screenshots in `bar/screenshots`, enlarged ten times. Emulator captures with DEMO readings. | Regenerate after the catalog screenshots change |
+
+## Regenerating the enlarged screenshots
+
+```sh
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  magick bar/screenshots/$i.png -filter point -resize 1000% -strip docs/media/screens/$i.png
+done
+```
+
+## A video hero
+
+GitHub plays a video in a README only when the file is uploaded through GitHub itself. Drag the MP4 into the README editor on github.com, which gives a `https://github.com/user-attachments/assets/...` address, and put that address on a line of its own in place of the `tour.gif` image tag. A video in the repository is shown as a link, not played.
+
+## Captions to update after a swap
+
+The README says under the hero and the screenshot gallery that the readings are simulated DEMO data. Remove the hero sentence when the hero shows live readings. Keep the gallery sentence for as long as the gallery uses emulator captures with simulated readings.
