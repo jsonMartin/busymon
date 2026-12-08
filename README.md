@@ -26,7 +26,7 @@
   <img alt="A 30-second tour of BusyMon on a BUSY Bar: CPU, GPU and RAM tiles, colors that follow utilization, custom threshold colors, the five layouts, automatic rotation, and RAM shown as memory used or memory pressure" src="docs/media/tour.gif" width="860">
 </p>
 
-<p align="center"><sub>The BusyMon promo video. The readings on screen are simulated.</sub></p>
+<p align="center"><sub>The BusyMon promo video.</sub></p>
 
 > [!IMPORTANT]
 > **macOS on Apple Silicon is the only fully tested and supported platform. Linux and Windows support is coming soon and has not been fully tested yet.**
@@ -118,7 +118,7 @@ Prefer to do it by hand? `cargo install --git https://github.com/jsonMartin/busy
   </tr>
 </table>
 
-<p align="center"><sub>Stills from the promo video, with simulated readings. The color levels are yours to set. Out of the box they are green up to 30%, amber at 50% and red at 85%.</sub></p>
+<p align="center"><sub>Stills from the promo video. The color levels are yours to set. Out of the box they are green up to 30%, amber at 50% and red at 85%.</sub></p>
 
 <details>
 <summary><strong>See the 72 by 16 display up close</strong></summary>
@@ -128,7 +128,7 @@ Prefer to do it by hand? `cargo install --git https://github.com/jsonMartin/busy
 | ![CPU, GPU, and memory page with labeled demo readings](docs/media/screens/1.png)<br>Page 1: CPU, GPU and memory | ![CPU, GPU, memory, and power in a 2 x 2 grid](docs/media/screens/2.png)<br>Page 2: CPU, GPU, memory and power |
 | ![Network page with upload and download rates and a line graph](docs/media/screens/3.png)<br>Page 3: network | ![Temperatures page with CPU and GPU readings and a line graph](docs/media/screens/5.png)<br>Page 5: temperatures |
 
-The Bar's display is 72 by 16 pixels. These are catalog screenshots from [`bar/screenshots`](bar/screenshots), captured on the official BUSY Bar Emulator and enlarged ten times, with BusyMon's simulated DEMO readings. The [configuration guide](docs/configuration.md) shows the other pages and widgets.
+The Bar's display is 72 by 16 pixels. These are catalog screenshots from [`bar/screenshots`](bar/screenshots), captured on the official BUSY Bar Emulator and enlarged ten times, in BusyMon's DEMO mode. The [configuration guide](docs/configuration.md) shows the other pages and widgets.
 
 </details>
 
