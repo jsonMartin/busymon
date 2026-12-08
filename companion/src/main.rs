@@ -397,7 +397,7 @@ mod tests {
         let response =
             serde_json::to_value(history.snapshot(history::Step::Second, 0, &["power.sys"], now))
                 .unwrap();
-        println!("GET /v2/samples?step=1&m=power.sys body: {response}");
+        println!("Serialized /v2/samples snapshot: {response}");
         if let Some(watts) = system_power {
             assert!(watts.is_finite() && watts > 0.0);
             let expected = match table_watts {

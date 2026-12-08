@@ -25,9 +25,9 @@ pub fn documented_watts(brand: &str, model: &str) -> Option<f64> {
     })
 }
 
-// Keep a spike at full scale for all 15 visible five-second positions.
 const HOLD: Duration = Duration::from_secs(75);
 const HALF_LIFE_SECONDS: f64 = 60.0;
+const MAX_SAMPLE_GAP: Duration = Duration::from_millis(1500);
 
 #[derive(Clone, Copy, Serialize)]
 pub struct PowerScale {
@@ -51,27 +51,40 @@ struct Peak {
 pub struct PowerScaleTracker {
     documented: Option<f64>,
     peak: Option<Peak>,
+    last_reading: Option<Duration>,
 }
 
 impl PowerScaleTracker {
     pub fn new(documented: Option<f64>) -> Self {
         Self {
             documented,
-            peak: None,
+            ..Self::default()
         }
     }
 
-    pub fn observe(&mut self, at: Duration, watts: f64) {
-        if self.documented.is_some() || !watts.is_finite() || watts <= 0.0 {
+    pub fn observe(&mut self, at: Duration, watts: Option<f64>) {
+        if self.documented.is_some() {
             return;
         }
+        let Some(watts) = watts.filter(|watts| watts.is_finite() && *watts > 0.0) else {
+            self.last_reading = None;
+            return;
+        };
+        let previous = self
+            .last_reading
+            .replace(at)
+            .filter(|previous| at.saturating_sub(*previous) <= MAX_SAMPLE_GAP);
         match &mut self.peak {
             Some(peak) if watts < peak.watts => {
-                let elapsed = at.saturating_sub(peak.decay_from).as_secs_f64();
-                if elapsed > 0.0 {
-                    peak.watts =
-                        watts + (peak.watts - watts) * (-elapsed / HALF_LIFE_SECONDS).exp2();
-                    peak.decay_from = at;
+                // A returning reading cannot describe the load during a sampling gap.
+                if let Some(previous) = previous {
+                    let elapsed = at
+                        .saturating_sub(previous.max(peak.decay_from))
+                        .as_secs_f64();
+                    if elapsed > 0.0 {
+                        peak.watts =
+                            watts + (peak.watts - watts) * (-elapsed / HALF_LIFE_SECONDS).exp2();
+                    }
                 }
             }
             _ => {
@@ -120,20 +133,46 @@ mod tests {
         let mut tracker = PowerScaleTracker::default();
         let seconds = Duration::from_secs;
         for invalid in [0.0, -5.0, f64::NAN, f64::INFINITY] {
-            tracker.observe(seconds(0), invalid);
+            tracker.observe(seconds(0), Some(invalid));
         }
         assert!(tracker.scale().is_none());
-        tracker.observe(seconds(1), 30.0);
-        tracker.observe(seconds(10), 110.0);
+        tracker.observe(seconds(1), Some(30.0));
+        tracker.observe(seconds(10), Some(110.0));
         assert_eq!(tracker.scale().unwrap().watts, 110.0);
-        tracker.observe(seconds(85), 30.0);
+        for second in 11..=85 {
+            tracker.observe(seconds(second), Some(30.0));
+        }
         assert_eq!(tracker.scale().unwrap().watts, 110.0);
-        tracker.observe(seconds(145), 30.0);
-        assert_eq!(tracker.scale().unwrap().watts, 70.0);
-        tracker.observe(seconds(205), 30.0);
-        assert_eq!(tracker.scale().unwrap().watts, 50.0);
-        tracker.observe(seconds(206), 80.0);
-        tracker.observe(seconds(281), 30.0);
+        for second in 86..=145 {
+            tracker.observe(seconds(second), Some(30.0));
+        }
+        assert!((tracker.scale().unwrap().watts - 70.0).abs() < 1e-9);
+        for second in 146..=205 {
+            tracker.observe(seconds(second), Some(30.0));
+        }
+        assert!((tracker.scale().unwrap().watts - 50.0).abs() < 1e-9);
+        tracker.observe(seconds(206), Some(80.0));
         assert_eq!(tracker.scale().unwrap().watts, 80.0);
+    }
+
+    #[test]
+    fn observed_scale_pauses_decay_across_gaps() {
+        let mut tracker = PowerScaleTracker::default();
+        let seconds = Duration::from_secs;
+        tracker.observe(seconds(0), Some(110.0));
+        tracker.observe(seconds(76), Some(30.0));
+        assert_eq!(tracker.scale().unwrap().watts, 110.0);
+
+        tracker.observe(Duration::from_millis(76_500), None);
+        tracker.observe(seconds(77), Some(30.0));
+        assert_eq!(tracker.scale().unwrap().watts, 110.0);
+
+        tracker.observe(seconds(78), Some(30.0));
+        let after_decay = tracker.scale().unwrap().watts;
+        assert!(after_decay < 110.0);
+        tracker.observe(seconds(438), Some(30.0));
+        assert_eq!(tracker.scale().unwrap().watts, after_decay);
+        tracker.observe(seconds(800), Some(120.0));
+        assert_eq!(tracker.scale().unwrap().watts, 120.0);
     }
 }

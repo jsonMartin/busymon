@@ -71,13 +71,12 @@ impl History {
         });
         let mut values = vec![None; self.registry.len()];
         let mut catalogue_changed = false;
+        let mut system_watts = None;
 
         for (mut metric, value) in observations {
             let value = value.filter(|value| value.is_finite());
-            if metric.id == "power.sys"
-                && let Some(watts) = value
-            {
-                self.power_scale.observe(at, watts);
+            if metric.id == "power.sys" {
+                system_watts = value;
             }
             metric.max = metric.max.filter(|max| max.is_finite() && *max > 0.0);
             if let Some(&index) = self.indices.get(&metric.id) {
@@ -94,6 +93,7 @@ impl History {
                 catalogue_changed = true;
             }
         }
+        self.power_scale.observe(at, system_watts);
         if catalogue_changed {
             self.epoch = (self.epoch + 1) & EPOCH_MASK;
         }
