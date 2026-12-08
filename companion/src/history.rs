@@ -6,6 +6,7 @@ use serde::Serialize;
 use serde::ser::SerializeTuple;
 
 use crate::metrics::{Metric, Observation};
+use crate::power_scale::{PowerScale, PowerScaleTracker};
 
 const HISTORY_SIZE: usize = 600;
 const WINDOW_SIZE: u64 = 72;
@@ -39,6 +40,7 @@ pub struct History {
     registry: Vec<Metric>,
     indices: HashMap<String, usize>,
     samples: VecDeque<Sample>,
+    power_scale: PowerScaleTracker,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,7 +56,13 @@ impl History {
             registry: Vec::new(),
             indices: HashMap::new(),
             samples: VecDeque::with_capacity(HISTORY_SIZE),
+            power_scale: PowerScaleTracker::default(),
         }
+    }
+
+    pub fn with_power_scale(mut self, documented_watts: Option<f64>) -> Self {
+        self.power_scale = PowerScaleTracker::new(documented_watts);
+        self
     }
 
     pub fn push(&mut self, at: Duration, observations: Vec<Observation>) {
@@ -66,6 +74,11 @@ impl History {
 
         for (mut metric, value) in observations {
             let value = value.filter(|value| value.is_finite());
+            if metric.id == "power.sys"
+                && let Some(watts) = value
+            {
+                self.power_scale.observe(at, watts);
+            }
             metric.max = metric.max.filter(|max| max.is_finite() && *max > 0.0);
             if let Some(&index) = self.indices.get(&metric.id) {
                 let registered = &mut self.registry[index];
@@ -144,6 +157,11 @@ impl History {
             }
         }
 
+        let power_scale = if cols.contains(&"power.sys") {
+            self.power_scale.scale()
+        } else {
+            None
+        };
         Snapshot {
             v: 2,
             epoch: self.epoch,
@@ -160,6 +178,7 @@ impl History {
                 .into_iter()
                 .map(|(cursor, bucket)| Row(cursor, bucket.into_iter().map(Mean::mean).collect()))
                 .collect(),
+            power_scale,
         }
     }
 }
@@ -202,6 +221,8 @@ pub struct Snapshot<'a> {
     missing: Vec<&'a str>,
     cur: Vec<Option<f64>>,
     rows: Vec<Row>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    power_scale: Option<PowerScale>,
 }
 
 impl Snapshot<'_> {
@@ -459,5 +480,38 @@ mod tests {
 
         history.push(Duration::from_secs(10), observations(&initial));
         assert_eq!(history.epoch, 101);
+    }
+
+    #[test]
+    fn power_scale_is_additive_and_only_follows_projected_system_power() {
+        for (documented, expected) in [
+            (Some(385.0), json!({"source": "table", "watts": 385.0})),
+            (None, json!({"source": "peak_hold", "watts": 100.0})),
+        ] {
+            let mut history = History::new(100).with_power_scale(documented);
+            let ids = ["power.chip", "power.sys"];
+            let now = Duration::ZERO;
+            let before = wire(history.snapshot(Step::Second, 0, &ids, now));
+            assert_eq!(before["missing"], json!(ids));
+            assert!(before.get("power_scale").is_none());
+
+            history.push(
+                now,
+                observations(&[("power.sys", 100.0), ("power.chip", 15.0)]),
+            );
+            let recent = wire(history.snapshot(Step::Second, 0, &ids, now));
+            assert_eq!(recent["cols"], json!(ids));
+            assert_eq!(recent["cur"], json!([15.0, 100.0]));
+            assert_eq!(recent["power_scale"], expected);
+            let only_chip = wire(history.snapshot(Step::Second, 0, &ids[..1], now));
+            assert!(only_chip.get("power_scale").is_none());
+
+            let later = Duration::from_secs(2);
+            history.push(later, observations(&[("power.chip", 20.0)]));
+            let after = wire(history.snapshot(Step::FiveSeconds, 0, &ids, later));
+            assert_eq!(after["cur"], json!([20.0, null]));
+            assert_eq!(after["epoch"], recent["epoch"]);
+            assert_eq!(after["power_scale"], expected);
+        }
     }
 }

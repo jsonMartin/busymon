@@ -1,4 +1,5 @@
 use std::ffi::c_char;
+use std::process::Command;
 use std::ptr::null_mut;
 use std::time::Instant;
 
@@ -22,6 +23,19 @@ unsafe extern "C" {
 
 const CPU_STATES: usize = libc::CPU_STATE_MAX as usize;
 pub type CpuTicks = Vec<[u32; CPU_STATES]>;
+
+pub fn mac_identity() -> Option<(String, String)> {
+    let output = Command::new("/usr/sbin/sysctl")
+        .args(["-n", "machdep.cpu.brand_string", "hw.model"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = std::str::from_utf8(&output.stdout).ok()?;
+    let mut lines = text.lines();
+    Some((lines.next()?.trim().into(), lines.next()?.trim().into()))
+}
 
 #[allow(deprecated)]
 pub fn cpu_ticks() -> Option<CpuTicks> {

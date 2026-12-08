@@ -54,6 +54,10 @@ Use `http://10.0.4.21:47210/v2/samples?step=1&m=cpu,mem.used,fan.0` for a 72-sec
 
 `cur` follows `cols`. The feed keeps raw precision for unit conversion and threshold comparisons. CPU and per-core utilization use busy Mach CPU ticks divided by all CPU ticks. GPU uses the driver's Device Utilization, read before macmon at each sample. Network rates include the Bar's own USB link and `awdl0`. The internal SSD (`disk.0.r`, `disk.0.w`) and all disks (`disk.r`, `disk.w`) have independent rates and history, as do system power (`power.sys`) and chip power (`power.chip`).
 
+When `cols` includes `power.sys`, the response can also include `"power_scale": {"source": "table", "watts": 385.0}`. Watts are positive and finite. This optional metadata supplies the top of the Power split **P** graph without changing metric values, projections, cursors or the catalogue epoch. Older clients can ignore it.
+
+The `table` source requires a matching chip brand and model identifier from macOS. It uses Apple's measured wall-power figures for the documented [Mac mini configurations](https://support.apple.com/en-us/103253) and [Mac Studio configurations](https://support.apple.com/en-us/102027). These measurements describe the whole computer under Apple's test conditions. The chip and model strings stay on the Mac. Other models, including laptops, use `peak_hold` once the companion sees a positive, finite system power reading. The scale rises with new peaks, holds them for 75 seconds, then halves the remaining distance to the current reading every 60 seconds of monotonic time while readings are available.
+
 `mem.pressure.level` carries the latest macOS memory-pressure state when available. Its values are `1` for normal, `2` for warning, and `4` for critical. Use `cur` for this state because historical five-second buckets average samples. `mem.pressure` remains the numeric pressure reading.
 
 `age` is milliseconds since the newest sample measured with the Mac's monotonic clock. Before the first sample, `age` is null, `last` is `0`, `cols`, `cur` and `rows` are empty, and all requested IDs are `missing`.

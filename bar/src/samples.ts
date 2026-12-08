@@ -24,7 +24,7 @@ const WIDGET_METRICS: Record<Exclude<Widget, MetricFamily>, readonly Candidate[]
   temp: [{ ids: ["temp.cpu", "temp.gpu"] }],
   net: [{ ids: ["net.tx", "net.rx"] }],
   pressure: [{ ids: ["mem.pressure"] }],
-  power_split: [{ ids: ["power.cpu", "power.gpu", "power.ane", "power.dram"] }],
+  power_split: [{ ids: ["power.cpu", "power.gpu", "power.ane", "power.sys"] }],
 };
 
 export function familyMetricIds(metrics: ReadonlyMap<string, Metric>, widget: MetricFamily): string[] {
@@ -74,6 +74,7 @@ export type Frame = {
   columns: ReadonlyMap<string, number>;
   metrics: ReadonlyMap<string, Metric>;
   ramTotal: number | undefined;
+  powerScaleWatts: number | undefined;
 };
 
 export function widgetSource(frame: Frame, widget: keyof typeof WIDGET_METRICS): Candidate | undefined {
@@ -96,6 +97,14 @@ function object(value: unknown): Record<string, unknown> {
 function cursor(value: unknown): number {
   if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return value;
   throw new Error("Invalid sample cursor, epoch or age");
+}
+
+function powerScaleWatts(value: unknown): number | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const { source, watts } = value as Record<string, unknown>;
+  if ((source === "table" || source === "peak_hold") &&
+      typeof watts === "number" && Number.isFinite(watts) && watts > 0) return watts;
+  return undefined;
 }
 
 function metricId(value: unknown): value is string {
@@ -133,6 +142,7 @@ export class SampleWindow {
   // Outlives projection resets so a delayed copy of an already-seen sample cannot look newer.
   private seen: { epoch: number; last: number; at: number } | undefined;
   private current: Reading | undefined;
+  private powerScaleWatts: number | undefined;
   private cols: string[] | undefined;
   private columns = new Map<string, number>();
   private rows = new Array<HistoryRow | undefined>(HISTORY_SIZE);
@@ -166,6 +176,7 @@ export class SampleWindow {
     this.last = 0;
     this.sampledAt = undefined;
     this.current = undefined;
+    this.powerScaleWatts = undefined;
     this.cols = undefined;
     this.columns = new Map();
     this.rows.fill(undefined);
@@ -253,6 +264,7 @@ export class SampleWindow {
     this.cols = cols;
     this.last = last;
     this.current = current;
+    this.powerScaleWatts = known.has("power.sys") ? powerScaleWatts(data.power_scale) : undefined;
     // The companion measures age as it answers, so arrival minus age ignores request latency. A delayed
     // repeat of the same sample estimates the same moment later, so it cannot make that sample look newer.
     const estimate = age === null ? undefined : arrivedAt - age;
@@ -292,6 +304,7 @@ export class SampleWindow {
       columns: this.columns,
       metrics: this.metrics,
       ramTotal: this.catalogue?.metrics.get("mem.used")?.max,
+      powerScaleWatts: this.powerScaleWatts,
     };
   }
 }
