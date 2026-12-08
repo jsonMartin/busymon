@@ -1,17 +1,17 @@
 # Roadmap
 
-BusyMon is a long-lived project. Version 1 is the BUSY JS Apps Contest release, and work continues after it. This file tracks what is planned. Ideas and requests are welcome as [GitHub issues](https://github.com/jsonMartin/busymon/issues).
+BusyMon is a long-lived project. Version 1 shipped in December 2026, and work continues after it. This file tracks what is planned. Ideas and requests are welcome as [GitHub issues](https://github.com/jsonMartin/busymon/issues).
 
 | Section | What it means |
 | --- | --- |
-| [Version 1](#version-1-contest-release-december-2026) | Shipped in the contest release |
+| [Version 1](#version-1-december-2026) | Shipped in version 1 |
 | [Soon after version 1](#soon-after-version-1) | Small additions that may follow the release closely |
 | [Next](#next) | Planned, in rough order of intent |
 | [Considering](#considering) | Ideas being weighed, with no commitment |
 
-The **Version 1** section lists what ships in the contest release. Later sections cover work in review and planned additions. The [README](README.md) and [docs](docs/) describe only what ships today.
+The **Version 1** section lists what ships in version 1. Later sections cover work in review and planned additions. The [README](README.md) and [docs](docs/) describe only what ships today.
 
-## Version 1: contest release, December 2026
+## Version 1: December 2026
 
 What version 1 is:
 
@@ -43,7 +43,7 @@ The last work that went into the release:
 
 ## Next
 
-- **Linux and Windows companions.** Both are written and in review. The Linux companion is tested over a simulated link, and the Windows companion compiles but has not been run on Windows. They follow the contest release, each with its own installer path.
+- **Linux and Windows companions.** Both are written and in review. The Linux companion is tested over a simulated link, and the Windows companion compiles but has not been run on Windows. They follow version 1, each with its own installer path.
 - **Manage pages on the Bar.** Pick a layout, then a widget for each slot, and keep any number of pages in any order. Each widget's own settings stay in the Bar's settings.
 - **Threshold alerts in BusyMon.** When a reading passes a level you set, BusyMon jumps to its page and highlights it.
 - **Recent peaks on narrow tiles and the grid.** CPU, GPU, RAM, memory pressure and power mark their highest reading of the last minute, with a dotted line on graphs and a marker on the grid's meter. A tile that shows 15 seconds of history, or none, then still shows how now compares with the last minute.

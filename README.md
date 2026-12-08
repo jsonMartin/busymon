@@ -29,7 +29,7 @@
 <p align="center"><sub>The BusyMon promo video. The readings on screen are simulated.</sub></p>
 
 > [!IMPORTANT]
-> **macOS on Apple Silicon is the only fully tested and supported platform. Linux and Windows support is coming after the contest and has not been fully tested yet.**
+> **macOS on Apple Silicon is the only fully tested and supported platform. Linux and Windows support is coming soon and has not been fully tested yet.**
 
 <p align="center">
   <a href="LICENSE"><img alt="License: GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-2ea44f"></a>
