@@ -13,7 +13,8 @@
 </p>
 
 <p align="center">
-  <a href="#install"><strong>Install</strong></a> ·
+  <a href="#quick-start"><strong>Quick start</strong></a> ·
+  <a href="#install">Install</a> ·
   <a href="docs/setup.md">Setup guide</a> ·
   <a href="docs/configuration.md">Configuration</a> ·
   <a href="docs/troubleshooting.md">Troubleshooting</a> ·
@@ -36,13 +37,27 @@
   <a href="ROADMAP.md"><img alt="Linux and Windows support is coming soon" src="https://img.shields.io/badge/Linux%20%26%20Windows-coming%20soon-1f6feb"></a>
 </p>
 
+## Quick start
+
+**1.** Add the BusyMon app to your BUSY Bar first: see [step 1 of Install](#bar-app).
+
+**2.** Install the companion on your Apple Silicon Mac:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jsonMartin/busymon/main/install.sh | bash
+```
+
+**3.** Connect the Bar by USB and start it on the Bar: switch to **Apps**, select **BusyMon** and press **Start / Pause**.
+
+The installer needs [Rust](https://rustup.rs/) 1.88 or newer and Apple's command line developer tools (`xcode-select --install`). [Install](#install) has the full requirements and every option.
+
 ## Install
 
 You need a BUSY Bar with current firmware and an Apple Silicon Mac. To build the companion you also need [Rust](https://rustup.rs/) 1.88 or newer and Apple's command line developer tools (`xcode-select --install`). If either is missing, the installer stops and tells you which one.
 
 > **Try it first.** Put only the Bar app on the Bar (step 1) and open it. With no companion answering, BusyMon starts a labeled DEMO of every page after about three seconds.
 
-**1. Put BusyMon on the Bar.** Build the `.tgz` package with the four commands below, or download it from the [BUSY Bar Apps Catalog](https://apps.busy.app/) once BusyMon is listed there. Connect the Bar by USB, open `http://10.0.4.20`, and choose **Apps**, **Add app**, **Upload**, then **Install app**.
+<a name="bar-app"></a>**1. Put BusyMon on the Bar.** Build the `.tgz` package with the four commands below, or download it from the [BUSY Bar Apps Catalog](https://apps.busy.app/) once BusyMon is listed there. Connect the Bar by USB, open `http://10.0.4.20`, and choose **Apps**, **Add app**, **Upload**, then **Install app**.
 
 <details>
 <summary>Build the Bar package with Git and <a href="https://bun.sh/">Bun</a> (four commands; install Bun from bun.sh first if <code>bun --version</code> fails)</summary>
