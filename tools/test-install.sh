@@ -8,7 +8,8 @@ if [[ "$skip_build" != 1 ]]; then
   # A temporary prefix isolates BusyMon, but the installer can bootstrap prerequisites outside it.
   if ! developer_dir="$(xcode-select -p 2>/dev/null)" || [[ -z "$developer_dir" ]] ||
     { [[ "$developer_dir" == /Library/Developer/CommandLineTools ]] && ! /usr/sbin/pkgutil --pkg-info=com.apple.pkg.CLTools_Executables >/dev/null 2>&1; } ||
-    ! xcrun --find clang >/dev/null 2>&1; then
+    ! xcrun --find clang >/dev/null 2>&1 ||
+    ! sdk="$(xcrun --sdk macosx --show-sdk-path 2>/dev/null)" || [[ ! -d "$sdk" ]]; then
     printf '%s\n' 'The installer self-check needs working Apple developer tools. Install them before running it.' >&2
     exit 1
   fi

@@ -59,10 +59,6 @@ main() {
   check_cargo_path() {
     [[ "$cargo_bin" != *:* ]] || fail 'Cannot add the Cargo bin directory to PATH because it contains a colon. Set CARGO_HOME to a path without a colon.'
   }
-  if ! command -v cargo >/dev/null && [[ -x "$cargo_bin/cargo" ]]; then
-    check_cargo_path
-    PATH="$cargo_bin:$PATH"
-  fi
   # Piped from curl, the script has no path, so it builds from the public repository.
   script_path="${BASH_SOURCE[0]:-}"
   script_dir=''
@@ -105,6 +101,12 @@ main() {
     discard "$startup"
   }
 
+  if [[ "$uninstall" == no || -f "$binary" ]] &&
+    ! command -v cargo >/dev/null && [[ -x "$cargo_bin/cargo" ]]; then
+    check_cargo_path
+    PATH="$cargo_bin:$PATH"
+  fi
+
   if [[ "$uninstall" == yes ]]; then
     if [[ -f "$binary" ]]; then
       command -v cargo >/dev/null || fail "Cargo is required to uninstall $binary. Install Rust from https://rustup.rs/."
@@ -129,11 +131,15 @@ main() {
     compile+=("$name")
   fi
 
-  # macOS can select the command line tools before their receipt appears. Full Xcode has no CLT receipt.
+  # The standalone tools can be selected and receipted before the SDK is available.
   tools_ready() {
+    local sdk
     developer_dir="$(xcode-select -p 2>/dev/null)" || { developer_dir=''; return 1; }
     [[ -n "$developer_dir" ]] || return 1
-    [[ "$developer_dir" != /Library/Developer/CommandLineTools ]] || /usr/sbin/pkgutil --pkg-info=com.apple.pkg.CLTools_Executables >/dev/null 2>&1
+    [[ "$developer_dir" == /Library/Developer/CommandLineTools ]] || return 0
+    /usr/sbin/pkgutil --pkg-info=com.apple.pkg.CLTools_Executables >/dev/null 2>&1 || return 1
+    sdk="$(xcrun --sdk macosx --show-sdk-path 2>/dev/null)" || return 1
+    [[ -d "$sdk" ]]
   }
 
   if ! tools_ready; then

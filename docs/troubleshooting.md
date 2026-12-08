@@ -29,7 +29,7 @@ Live readings replace DEMO by themselves when the first current sample arrives. 
 - You pressed OK in DEMO. Press OK again to return to DEMO.
 - Live readings were showing and then fresh samples stopped. The screen appears when the newest sample is 15 seconds old.
 
-For the second case, check the cable and whether the companion is still running.
+For the second case, check the cable and whether the companion is still running. Press OK on the NO MAC screen to see the DEMO while you look.
 
 ## A widget is empty or has no graph
 

@@ -35,7 +35,7 @@ These are the steps in BUSY's own guide, [Manage apps on BUSY Bar](https://docs.
 
 ### Build the package yourself
 
-This needs [Bun](https://bun.sh/).
+This needs Git and [Bun](https://bun.sh/).
 
 ```sh
 git clone https://github.com/jsonMartin/busymon
@@ -149,7 +149,7 @@ git pull
 ./install.sh
 ```
 
-Update the Bar app by uploading a newer package in the Bar's web interface: **Apps**, then BusyMon, then **Update app**.
+Update the Bar app by uploading a newer package in the Bar's web interface: **Apps**, then BusyMon, then **Update app**. With a checkout and the Bar connected by USB, `bun run busy-cli app install` from `busymon/bar` installs the package you last built instead.
 
 ## Uninstall
 
@@ -161,4 +161,4 @@ From a checkout, `./install.sh --uninstall` does the same. This unloads the comp
 
 If you installed by hand with Cargo, run `cargo uninstall busymon-companion`.
 
-Delete the Bar app in the Bar's web interface: **Apps**, then BusyMon, then **Delete app**.
+Delete the Bar app in the Bar's web interface: **Apps**, then BusyMon, then **Delete app**. If your Bar's web interface does not offer **Delete app**, connect the Bar by USB and run `bun run busy-cli app uninstall` from `busymon/bar`. The CLI removes the app but keeps its settings on the Bar.
