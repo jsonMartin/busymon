@@ -76,16 +76,20 @@ function main(): void {
   let pollStarted: number | undefined;
   let draw: Promise<void> | undefined;
   let drawPending = false;
-  let lastSampleError: string | undefined;
+  const sampleErrors = new Set<string>();
   let frameAt = startedAt;
 
   function report(error: unknown): void {
     console.error(`${application_name}: ${error instanceof Error ? error.message : String(error)}`);
   }
 
+  // A timed-out poll and its late failure give two different messages, so remember every one since the last good sample.
   function sampleError(message: string): void {
-    if (message !== lastSampleError) report(message);
-    lastSampleError = message;
+    if (sampleErrors.has(message)) return;
+    report(message);
+    // fetch's messages are not a fixed set, and DEMO may never see a good sample.
+    if (sampleErrors.size >= 16) sampleErrors.clear();
+    sampleErrors.add(message);
   }
 
   function noMacAt(): number {
@@ -211,7 +215,7 @@ function main(): void {
         demoDeclined = false;
       }
     }
-    lastSampleError = undefined;
+    sampleErrors.clear();
     return true;
   }
 
