@@ -162,11 +162,44 @@ test("poll timeouts and late failures each log once until a good sample", async 
     }
     expect(errors).toEqual([timeout, unavailable]);
 
-    respondWith(() => Response.json(demoBody(2)));
-    await advance(7_000);
+    respondWith(() => Response.json({ ...demoBody(1), age: null, rows: [] }));
+    await advance(6_000);
     respondWith(fail);
+    await advance(7_000);
+    expect(errors).toEqual([timeout, unavailable]);
+
+    respondWith(() => Response.json({ ...demoBody(2), age: LATE_MS }));
     await advance(8_000);
+    respondWith(fail);
+    await advance(9_000);
+    expect(errors).toEqual([timeout, unavailable]);
+
+    respondWith(() => Response.json(demoBody(3)));
+    await advance(10_000);
+    respondWith(fail);
+    await advance(11_000);
     expect(errors).toEqual([timeout, unavailable, unavailable]);
+  });
+});
+
+test("catalogue-only replies keep companion errors deduplicated", async () => {
+  await withApp("catalogue-error-log", refused, async ({ advance, respondWith, errors }) => {
+    respondWith(() => Response.json({ epoch: 1 }));
+    await advance(1_000);
+    respondWith(refused);
+    await advance(2_000);
+    expect(errors).toEqual([`${manifest.id}: Companion connection refused`]);
+  }, {}, (epoch) => catalogue(epoch, []));
+});
+
+test("the companion error history evicts only the oldest entry at capacity", async () => {
+  await withApp("poll-error-limit", () => Response.json(demoBody(1)), async ({ advance, respondWith, errors }) => {
+    const statuses = [...Array.from({ length: 17 }, (_, index) => 500 + index), 515, 500];
+    for (const [index, status] of statuses.entries()) {
+      respondWith(() => new Response(null, { status }));
+      await advance((index + 1) * 1_000);
+    }
+    expect(errors).toEqual([...statuses.slice(0, 17), 500].map((status) => `${manifest.id}: Companion HTTP ${status}`));
   });
 });
 

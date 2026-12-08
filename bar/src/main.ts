@@ -83,12 +83,12 @@ function main(): void {
     console.error(`${application_name}: ${error instanceof Error ? error.message : String(error)}`);
   }
 
-  // A timed-out poll and its late failure give two different messages, so remember every one since the last good sample.
+  // A timed-out poll can still produce a different error when the request finishes.
   function sampleError(message: string): void {
     if (sampleErrors.has(message)) return;
     report(message);
     // fetch's messages are not a fixed set, and DEMO may never see a good sample.
-    if (sampleErrors.size >= 16) sampleErrors.clear();
+    if (sampleErrors.size >= 16) sampleErrors.delete(sampleErrors.values().next().value!);
     sampleErrors.add(message);
   }
 
@@ -210,12 +210,12 @@ function main(): void {
     } else if (samples.accept(body, now)) {
       freshAt = samples.sampleTime!;
       if (now - freshAt < LATE_MS) {
+        sampleErrors.clear();
         liveSeen = true;
         demo = undefined;
         demoDeclined = false;
       }
     }
-    sampleErrors.clear();
     return true;
   }
 
