@@ -29,7 +29,7 @@ Live readings replace DEMO by themselves when the first current sample arrives. 
 - You pressed OK in DEMO. Press OK again to return to DEMO.
 - Live readings were showing and then fresh samples stopped. The screen appears when the newest sample is 15 seconds old.
 
-For the second case, check the cable and whether the companion is still running.
+For the second case, check the cable and whether the companion is still running. Press OK on the NO MAC screen to see the DEMO while you look.
 
 ## A widget is empty or has no graph
 
@@ -50,8 +50,11 @@ Add that directory to your `PATH`, or run the command by its full path.
 
 Run it with `--dry-run` to see what it would do without changing anything.
 
-- **Cargo is missing.** With Homebrew installed, the installer runs `brew install rust` itself. Without it, install Rust from [rustup](https://rustup.rs/), open a new terminal, and run the installer again.
-- **Apple's command line developer tools are missing.** Run `xcode-select --install`.
+- **"The rustup download failed" or "does not match its pinned checksum".** The installer could not fetch Rust or refused what it fetched, and stopped before running it. Install Rust from [rustup](https://rustup.rs/), open a new terminal, and run the installer again.
+- **"rustup could not install Rust".** rustup started but did not finish, for example because the connection dropped. If rustup is present, run `"${CARGO_HOME:-$HOME/.cargo}/bin/rustup" default stable` to finish it. Then run the installer again.
+- **"Rust has no toolchain yet".** An earlier Rust install was interrupted. Run the command the message names, then run the installer again.
+- **"Install Apple command line developer tools with xcode-select --install".** macOS could not open Apple's installer, for example in a remote session. Run `xcode-select --install` at the Mac, finish it, and run the installer again.
+- **"Apple command line developer tools are still missing after 30 minutes".** Apple's installer was cancelled or did not finish. Run `xcode-select --install` at the Mac, finish it, and run the installer again.
 - **"BusyMon requires Rust 1.88 or newer."** Update Rust, for example with `rustup update`.
 - **It refuses to run as root.** The install is per user. Run it without `sudo`.
 - **"BusyMon requires a native arm64 shell on an Apple Silicon Mac."** The companion does not support Intel Macs. On an Apple Silicon Mac, this message means the terminal is running under Rosetta: run `arch -arm64 ./install.sh`, or turn off **Open using Rosetta** for the terminal app.

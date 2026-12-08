@@ -34,6 +34,7 @@ main() {
       --help)
         printf '%s\n' 'Usage: install.sh [--prefix DIR] [--dry-run] [--no-autostart] [--uninstall] [--ref REF]'
         printf '%s\n' "The default prefix is \$HOME/.local. Use --ref with a standalone script to pin a tag or Git commit."
+        printf '%s\n' "If Apple's command line developer tools or Rust are missing, it installs them first. --dry-run shows how."
         exit 0
         ;;
       *) fail "Unknown option: $1. See --help." ;;
@@ -50,6 +51,9 @@ main() {
   [[ "$EUID" -ne 0 ]] || fail 'BusyMon is a per-user install. Run it without sudo.'
 
   name=busymon-companion
+  # rustup's install location, for shells that do not have it on PATH.
+  cargo_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
+  if ! command -v cargo >/dev/null && [[ -x "$cargo_bin/cargo" ]]; then PATH="$cargo_bin:$PATH"; fi
   # Piped from curl, the script has no path, so it builds from the public repository.
   script_path="${BASH_SOURCE[0]:-}"
   script_dir=''
@@ -83,6 +87,7 @@ main() {
     [[ -f "$startup" ]] || return 0
     current="$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$startup" 2>/dev/null || true)"
     if [[ "$current" != "$binary" ]]; then
+      startup_status='unchanged (the existing login item starts another path)'
       printf 'Leaving %s: it starts %s, not %s.\n' "$startup" "$current" "$binary"
       return 0
     fi
@@ -115,15 +120,65 @@ main() {
     compile+=("$name")
   fi
 
-  xcode-select -p >/dev/null 2>&1 || fail 'Install Apple command line developer tools with xcode-select --install, then rerun this script.'
+  if ! xcode-select -p >/dev/null 2>&1; then
+    if [[ "$dry_run" == yes ]]; then
+      printf '%s\n' "Apple's command line developer tools are missing. The installer would open Apple's installer and wait for it:"
+      show xcode-select --install
+    else
+      printf '%s\n' "Apple's command line developer tools are missing. Opening Apple's installer: choose Install in its window. This script continues when it finishes. If you cancel that window, press Ctrl+C and rerun this script later."
+      xcode-select --install >/dev/null 2>&1 || fail 'Install Apple command line developer tools with xcode-select --install, then rerun this script.'
+      # The tools' package receipt appears only when Apple's installer has finished. A full Xcode, offered by the same window, has none.
+      tools_ready() {
+        local dir
+        dir="$(xcode-select -p 2>/dev/null)" || return 1
+        [[ "$dir" != /Library/Developer/CommandLineTools ]] || /usr/sbin/pkgutil --pkg-info=com.apple.pkg.CLTools_Executables >/dev/null 2>&1
+      }
+      waited=0
+      until tools_ready; do
+        [[ "$waited" -lt 1800 ]] || fail 'Apple command line developer tools are still missing after 30 minutes. Install them with xcode-select --install, then rerun this script.'
+        if [[ "$waited" -gt 0 && $((waited % 60)) -eq 0 ]]; then printf "Still waiting for Apple's installer, %d min so far.\n" "$((waited / 60))"; fi
+        sleep 5
+        waited=$((waited + 5))
+      done
+    fi
+  fi
+
   if ! command -v cargo >/dev/null; then
-    command -v brew >/dev/null || fail 'Install Rust from https://rustup.rs/, then rerun this script.'
-    printf '%s\n' 'Cargo is missing. Running brew install rust.'
-    run brew install rust </dev/null
+    if command -v brew >/dev/null; then
+      printf '%s\n' 'Cargo is missing. Running brew install rust.'
+      run brew install rust </dev/null
+    else
+      # Pinned by checksum, so the script runs exactly the rustup release it names.
+      rustup_url='https://static.rust-lang.org/rustup/archive/1.29.0/aarch64-apple-darwin/rustup-init'
+      rustup_sha=aeb4105778ca1bd3c6b0e75768f581c656633cd51368fa61289b6a71696ac7e1
+      printf 'Cargo is missing. Installing Rust for your user with rustup 1.29.0 into %s and %s. Your shell profile is left alone.\n' "${RUSTUP_HOME:-$HOME/.rustup}" "${cargo_bin%/bin}"
+      if [[ "$dry_run" == yes ]]; then
+        show curl --proto '=https' --tlsv1.2 -fsSL -o '<temporary file>' "$rustup_url"
+        show shasum -a 256 '<temporary file>'
+        show '<temporary file>' -y --profile minimal --no-modify-path
+      else
+        # The subshell scopes the cleanup trap, so a failure or Ctrl+C at any step removes the download.
+        (
+          # rustup decides what to do from its file name, so the download must be called rustup-init.
+          rustup_dir="$(mktemp -d "${TMPDIR:-/tmp}/busymon-rustup.XXXXXX")"
+          rustup_init="$rustup_dir/rustup-init"
+          trap 'if [[ -f "$rustup_init" ]]; then unlink "$rustup_init"; fi; rmdir "$rustup_dir"' EXIT
+          curl --proto '=https' --tlsv1.2 -fsSL -o "$rustup_init" "$rustup_url" || fail 'The rustup download failed. Install Rust from https://rustup.rs/, then rerun this script.'
+          [[ "$(shasum -a 256 "$rustup_init" | cut -d' ' -f1)" == "$rustup_sha" ]] || fail 'The rustup download does not match its pinned checksum, so nothing was run. Install Rust from https://rustup.rs/, then rerun this script.'
+          chmod 700 "$rustup_init"
+          "$rustup_init" -y --profile minimal --no-modify-path </dev/null || fail 'rustup could not install Rust. Install it from https://rustup.rs/, then rerun this script.'
+        )
+        PATH="$cargo_bin:$PATH"
+      fi
+    fi
   fi
 
   if [[ "$dry_run" == no ]]; then
-    rust_version="$(rustc --version)" || fail 'Install Rust 1.88 or newer from https://rustup.rs/.'
+    if ! rust_version="$(rustc --version)"; then
+      # An interrupted rustup run leaves cargo and rustc in place with no toolchain behind them.
+      [[ ! -x "$cargo_bin/rustup" ]] || fail "Rust has no toolchain yet. Run $(printf '%q' "$cargo_bin/rustup") default stable, then rerun this script."
+      fail 'Install Rust 1.88 or newer from https://rustup.rs/.'
+    fi
     if [[ "$rust_version" =~ ^rustc\ 1\.([0-9]+) ]] && [[ "${BASH_REMATCH[1]}" -lt 88 ]]; then
       fail "BusyMon requires Rust 1.88 or newer. Found $rust_version. Update Rust using https://rustup.rs/."
     fi

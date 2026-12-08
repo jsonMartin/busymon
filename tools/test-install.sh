@@ -91,5 +91,9 @@ plan="$(/bin/bash -s -- --dry-run --prefix "$test_dir/piped" < "$repo/install.sh
 [[ "$plan" == *'cargo  install  --git'* && "$plan" == *'curl -fsSL'*'--uninstall'* ]]
 printf '%s\n' 'PASS: piped from stdin, the dry-run builds from the public repository.'
 
+plan="$(HOME="$test_dir/empty-home" CARGO_HOME="$test_dir/empty-cargo" PATH=/usr/bin:/bin /bin/bash "$repo/install.sh" --dry-run --prefix "$test_dir/no-rust")"
+[[ "$plan" == *'rustup/archive/1.29.0/aarch64-apple-darwin/rustup-init'*'--no-modify-path'* ]]
+printf '%s\n' 'PASS: without Cargo or Homebrew, the dry-run plans the pinned rustup install.'
+
 [[ ! -e "$BUSYMON_TEST_LAUNCHCTL_MARKER" ]]
 printf '%s\n' 'PASS: launchctl was never invoked.'

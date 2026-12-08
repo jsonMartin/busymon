@@ -42,9 +42,13 @@ bash tools/test-install.sh
 
 The self-check builds the companion into a temporary folder and never touches your real login items or `~/.local`. It needs an Apple Silicon Mac running macOS 15 or newer.
 
-What has been run: the self-check does a real build into a temporary folder on an Apple Silicon Mac. It confirms that `--dry-run` writes nothing, that an install produces the command and a valid login item file, that a second install succeeds, and that `--uninstall` removes both. It also confirms that piping the script into `bash` with `--dry-run` selects the Git source.
+### Prior verification
 
-The installer was also run in a clean macOS 27 virtual machine on Apple Silicon. Without Apple's developer tools, and then without Rust, it stopped with a message naming what to install. With both present, the piped form built and installed the companion in 8 seconds and loaded the login item, which `launchctl` reported as running. A second run succeeded, `--no-autostart` removed the login item, and `--uninstall` removed the command and the login item. That run built from a local copy of the repository, not from GitHub.
+Earlier testing on Apple Silicon reported that the self-check built into a temporary folder. It found that `--dry-run` wrote nothing, an install produced the command and a valid login item file, a second install succeeded, and `--uninstall` removed both. Piping the script into `bash` with `--dry-run` selected the Git source.
+
+Earlier installer testing also reported a run in a clean macOS 27 virtual machine on Apple Silicon with no developer tools, no Rust and no Homebrew. The piped script asked macOS for the developer tools and waited, installed Rust with the pinned rustup, built and installed the companion, and loaded the login item. `launchctl` reported it running. A second run succeeded with Cargo off the `PATH`, and the login item restarted the companion within 15 seconds of a kill. `--no-autostart` removed the login item, and `--uninstall` removed the command and login item. The test used a local checkout and installed the developer tools from the command line while the script waited. Shell profiles were unchanged. Clicking **Install** in Apple's window still needs verification.
+
+A later test in the same VM used the GitHub command from the README at the time and built from GitHub with Rust and the dependencies already present. The recorded result was exit status 0 in 5 seconds. `launchctl` reported the login item running, and the uninstall command printed by the installer removed the command and login item.
 
 ## Reporting a bug
 
