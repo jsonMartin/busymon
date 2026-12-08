@@ -35,6 +35,7 @@
   <a href="LICENSE"><img alt="License: GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-2ea44f"></a>
   <img alt="Live readings need an Apple Silicon Mac" src="https://img.shields.io/badge/companion-Apple%20Silicon%20Mac-555">
   <a href="ROADMAP.md"><img alt="Linux and Windows support is coming soon" src="https://img.shields.io/badge/Linux%20%26%20Windows-coming%20soon-1f6feb"></a>
+  <a href="https://github.com/jsonMartin/busymon/releases"><img alt="Latest version" src="https://img.shields.io/github/v/tag/jsonMartin/busymon?label=version"></a>
 </p>
 
 ## Quick start
