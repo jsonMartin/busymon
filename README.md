@@ -58,21 +58,7 @@ You need a BUSY Bar with current firmware and an Apple Silicon Mac. To build the
 
 > **Try it first.** Put only the Bar app on the Bar (step 1) and open it. With no companion answering, BusyMon starts a labeled DEMO of every page after about three seconds.
 
-<a name="bar-app"></a>**1. Put BusyMon on the Bar.** Build the `.tgz` package with the four commands below, or download it from the [BUSY Bar Apps Catalog](https://apps.busy.app/) once BusyMon is listed there. Connect the Bar by USB, open `http://10.0.4.20`, and choose **Apps**, **Add app**, **Upload**, then **Install app**.
-
-<details>
-<summary>Build the Bar package with Git and <a href="https://bun.sh/">Bun</a> (four commands; install Bun from bun.sh first if <code>bun --version</code> fails)</summary>
-
-```sh
-git clone https://github.com/jsonMartin/busymon
-cd busymon/bar
-bun install
-bun run build
-```
-
-The package is `bar/dist/io.github.jsonmartin.busymon.tgz`. Upload it the same way. The [setup guide](docs/setup.md#build-the-package-yourself) also shows how to upload it from the terminal.
-
-</details>
+<a name="bar-app"></a>**1. Install BusyMon from the [BUSY Bar Apps Catalog](https://apps.busy.app/).** Bar app updates also come from the catalog.
 
 **2. Install the companion on your Mac.**
 
@@ -125,10 +111,10 @@ Prefer to do it by hand? `cargo install --git https://github.com/jsonMartin/busy
 
 | | |
 | --- | --- |
-| ![CPU, GPU, and memory page with labeled demo readings](docs/media/screens/1.png)<br>Page 1: CPU, GPU and memory | ![CPU, GPU, memory, and power in a 2 x 2 grid](docs/media/screens/2.png)<br>Page 2: CPU, GPU, memory and power |
+| ![Live CPU, GPU, and memory readings in three columns](docs/media/screens/1.png)<br>Page 1: CPU, GPU and memory | ![CPU, GPU, memory, and power in a 2 x 2 grid](docs/media/screens/2.png)<br>Page 2: CPU, GPU, memory and power |
 | ![Network page with upload and download rates and a line graph](docs/media/screens/3.png)<br>Page 3: network | ![Temperatures page with CPU and GPU readings and a line graph](docs/media/screens/5.png)<br>Page 5: temperatures |
 
-The Bar's display is 72 by 16 pixels. These are catalog screenshots from [`bar/screenshots`](bar/screenshots), captured on the official BUSY Bar Emulator and enlarged ten times, in BusyMon's DEMO mode. The [configuration guide](docs/configuration.md) shows the other pages and widgets.
+The Bar's display is 72 by 16 pixels. BusyMon rendered these catalog screenshots from live readings on an Apple Silicon Mac. The images from [`bar/screenshots`](bar/screenshots) are enlarged ten times. The [configuration guide](docs/configuration.md) shows the other pages and widgets.
 
 </details>
 
