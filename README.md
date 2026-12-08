@@ -40,7 +40,7 @@
 
 ## Quick start
 
-**1.** Add the BusyMon app to your BUSY Bar first: see [step 1 of Install](#bar-app).
+**1.** Install the BusyMon app on your BUSY Bar from the BUSY Bar Apps Catalog first: see [step 1 of Install](#bar-app).
 
 **2.** Install the companion on your Apple Silicon Mac:
 
