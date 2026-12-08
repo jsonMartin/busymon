@@ -128,7 +128,7 @@ Prefer to do it by hand? `cargo install --git https://github.com/jsonMartin/busy
 | ![CPU, GPU, and memory page with labeled demo readings](docs/media/screens/1.png)<br>Page 1: CPU, GPU and memory | ![CPU, GPU, memory, and power in a 2 x 2 grid](docs/media/screens/2.png)<br>Page 2: CPU, GPU, memory and power |
 | ![Network page with upload and download rates and a line graph](docs/media/screens/3.png)<br>Page 3: network | ![Temperatures page with CPU and GPU readings and a line graph](docs/media/screens/5.png)<br>Page 5: temperatures |
 
-The Bar's display is 72 by 16 pixels. These are catalog screenshots from [`bar/screenshots`](bar/screenshots), captured on the official BUSY Bar Emulator and enlarged ten times, in BusyMon's DEMO mode. The [configuration guide](docs/configuration.md) shows the other pages and widgets.
+The Bar's display is 72 by 16 pixels. These [catalog screenshots](bar/screenshots) show DEMO readings rendered by BusyMon's display code and enlarged ten times. The [configuration guide](docs/configuration.md) shows the other pages and widgets.
 
 </details>
 

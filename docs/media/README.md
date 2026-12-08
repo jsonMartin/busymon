@@ -1,5 +1,7 @@
 # Media
 
+The opening shot of the promo video uses BUSY's product photo of the BUSY Bar.
+
 Every image in the README and docs lives here under a fixed name. To swap one, replace the file and keep the name. Then update the caption and alt text for that image if what it shows has changed.
 
 | File | Used in | What it is now | Swap for |
@@ -9,7 +11,7 @@ Every image in the README and docs lives here under a fixed name. To swap one, r
 | `feature-colors.png` | README, "Why BusyMon" | Promo still 3: color follows utilization, with the 1.0.0 default levels in its legend | A newer still |
 | `feature-thresholds.png` | README, "Why BusyMon" | Promo still 4: custom threshold colors | A newer still |
 | `feature-layouts.png` | README, "Why BusyMon", and the configuration guide | Promo still 5: the five layouts | A newer still |
-| `screens/1.png` to `screens/10.png` | README and the configuration guide | The catalog screenshots in `bar/screenshots`, enlarged ten times. Emulator captures with DEMO readings. | Regenerate after the catalog screenshots change |
+| `screens/1.png` to `screens/10.png` | README and the configuration guide | The catalog screenshots in `bar/screenshots`, enlarged ten times. BusyMon's display code rendered DEMO readings for screens 1 to 8. Screen 8 uses fixed colors for CPU and GPU and a custom RAM usage gradient. Screens 9 and 10 are Emulator captures of the NO MAC prompts. | Regenerate after the catalog screenshots change |
 
 ## Regenerating the enlarged screenshots
 
@@ -25,4 +27,4 @@ GitHub plays a video in a README only when the file is uploaded through GitHub i
 
 ## Captions to update after a swap
 
-The README says under the hero and the screenshot gallery that the readings are simulated DEMO data. Remove the hero sentence when the hero shows live readings. Keep the gallery sentence for as long as the gallery uses emulator captures with simulated readings.
+The README gallery caption identifies the DEMO readings. Update it if the gallery starts showing live readings.
