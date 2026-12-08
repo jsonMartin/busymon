@@ -142,7 +142,7 @@ BusyMon rotates pages every five seconds by default. The **Rotation** settings a
 | **Rotate by** | Configured pages, widget pairs, or single widgets |
 | **Seconds per page** | 2 to 60 |
 
-You can also set the interval on the Bar. Press Start to turn rotation on, then turn the dial while **ROTATE ON** is showing. Turn clockwise for a longer interval or counterclockwise for a shorter one. The dial steps through 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45 and 60 seconds. Each turn updates the notice and keeps it open for another moment. BusyMon remembers the dial setting when the notice closes or you press Back. Changing the interval in the Bar's settings replaces the dial setting.
+You can also set the interval on the Bar. Press Start and check the notice. If it says **ROTATE OFF**, press Start again. Turn the dial while **ROTATE ON** is showing. Turn clockwise for a longer interval or counterclockwise for a shorter one. The dial steps through 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45 and 60 seconds. Each turn updates the notice and keeps it open for another moment. BusyMon remembers the dial setting when the notice closes or you press Back. Changing the interval in the Bar's settings replaces the dial setting.
 
 ## Controls
 
