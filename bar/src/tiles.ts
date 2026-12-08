@@ -3,7 +3,7 @@ import { familyMetricIds, MEMORY_PRESSURE_LEVEL, widgetSource } from "./samples"
 import type { Frame, Reading } from "./samples";
 
 import { isPaired, LAYOUT_SLOTS, normalizeSettings, TILE_WIDTH } from "./settings";
-import type { Page, PairedWidget, Settings, Widget, WidgetSettings } from "./settings";
+import type { Layout, Page, PairedWidget, Settings, Widget, WidgetSettings } from "./settings";
 import { powerSplitSeries, tileColors } from "./colors";
 import type { ColorFor } from "./colors";
 
@@ -280,10 +280,11 @@ function decimal(value: number, precision: number): string {
 }
 
 function paintSingle(
-  bitmap: Bitmap, frame: Frame, widget: keyof typeof SINGLE, settings: WidgetSettings, count: number, grid: boolean,
-  badged = false,
+  bitmap: Bitmap, frame: Frame, widget: keyof typeof SINGLE, settings: WidgetSettings, layout: Layout,
+  badged: boolean, showPercent: boolean,
 ): void {
   const { label, max } = SINGLE[widget];
+  const grid = layout === "grid";
   const source = widgetSource(frame, widget);
   const column = source ? frame.columns.get(source.ids[0]) : undefined;
   const levelColumn = frame.columns.get(MEMORY_PRESSURE_LEVEL);
@@ -293,10 +294,12 @@ function paintSingle(
   // A grid row is only as tall as the DEMO badge, so the label moves right of it and shortens to one letter.
   const left = badged ? DEMO_BADGE_WIDTH + 1 : 0;
   const right = bitmap.width;
-  const name = (count >= 3 && !grid) || badged ? label[0]
-    : widget === "pressure" && bitmap.width < FRONT_WIDTH ? "PRESS" : source?.label ?? label;
-  const unit = count === 4 && !grid ? "" : widget === "power" ? "W" : "%";
+  const preferFullLabel = layout === "three" && !showPercent && widget !== "pressure";
+  const unit = preferFullLabel || layout === "four" ? "" : widget === "power" ? "W" : "%";
   const reading = current === null ? "—" : decimal(displayValue(current, widget), 0) + unit;
+  const fullLabelFits = preferFullLabel && textWidth(label) + 1 + textWidth(reading) <= right - left;
+  const name = fullLabelFits ? label : layout === "three" || layout === "four" || badged ? label[0]
+    : widget === "pressure" && bitmap.width < FRONT_WIDTH ? "PRESS" : source?.label ?? label;
   const valueText = fitValue(reading, right - left - textWidth(name) - 1);
   paintText(bitmap, left, name, LABEL);
   const color = current === null ? undefined : colors.first(current);
@@ -608,7 +611,8 @@ export function renderMessage(
 
 export function renderTiles(
   frame: Frame, page: Page | undefined, widgets: Settings["widgets"] = DEFAULT_WIDGETS,
-  { demo = false, alternateRamPressure = false }: { demo?: boolean; alternateRamPressure?: boolean } = {},
+  { demo = false, alternateRamPressure = false, showPercent = false }:
+    { demo?: boolean; alternateRamPressure?: boolean; showPercent?: boolean } = {},
 ): XpmBitmapElement[] {
   const layout = page?.layout ?? "full";
   const count = LAYOUT_SLOTS[layout];
@@ -634,7 +638,7 @@ export function renderTiles(
     } else if (widget === "power_split") {
       paintPowerSplit(bitmap, frame, widgets.power_split);
     } else if (widget !== null) {
-      paintSingle(bitmap, frame, widget, widgets[widget], count, grid, grid && demo && slot === badgeSlot);
+      paintSingle(bitmap, frame, widget, widgets[widget], layout, grid && demo && slot === badgeSlot, showPercent);
     }
     if (demo && slot === badgeSlot) paintDemoBadge(bitmap);
     return {

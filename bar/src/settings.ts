@@ -34,6 +34,7 @@ export type WidgetSettings = {
 export type Settings = {
   pages: ConfiguredPage[];
   widgets: Record<Widget, WidgetSettings>;
+  showPercent: boolean;
   rotation: { mode: "pages" | "pairs" | "single"; dwell: number };
 };
 
@@ -138,7 +139,12 @@ export function normalizeSettings(values: unknown = {}): Settings {
   const rotation = record(root.rotation);
   const dwell = typeof rotation.dwell === "number" && Number.isInteger(rotation.dwell) &&
     rotation.dwell >= 2 && rotation.dwell <= 60 ? rotation.dwell : 5;
-  return { widgets, pages, rotation: { mode: option(rotation.mode, ROTATION_MODES, "pages"), dwell } };
+  return {
+    widgets,
+    pages,
+    showPercent: record(root.display).show_percent === true,
+    rotation: { mode: option(rotation.mode, ROTATION_MODES, "pages"), dwell },
+  };
 }
 
 /** The pages the dial and rotation walk: the configured pages, or their widgets regrouped in pairs or one per page. */
