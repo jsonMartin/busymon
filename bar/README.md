@@ -14,7 +14,7 @@ BusyMon turns the BUSY Bar into a live performance monitor for your Mac. It show
 
 BusyMon reads your Mac through a small companion program that you install on it. Live readings need an Apple Silicon Mac, the only platform BusyMon is tested on so far. Linux and Windows support is coming soon.
 
-1. Install BusyMon on the Bar from the catalog or the Bar's web interface.
+1. Install BusyMon on the Bar from the [BUSY Bar Apps Catalog](https://apps.busy.app/).
 2. Install the companion on your Mac by following the setup guide at https://github.com/jsonMartin/busymon#install
 3. Connect the BUSY Bar to the Mac by USB and open BusyMon.
 

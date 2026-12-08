@@ -76,9 +76,9 @@ Each widget has a **Show widget** switch. Turning it off clears the slots assign
 | | |
 | --- | --- |
 | ![SSD page with read and write rates and a line graph](media/screens/4.png)<br>SSD, full width | ![Per-core CPU page with one bar per core](media/screens/6.png)<br>Per-core CPU |
-| ![Fans page with fan speeds](media/screens/7.png)<br>Fans | ![CPU in blue, GPU in violet, and RAM in yellow and amber](media/screens/8.png)<br>Fixed colors for CPU and GPU, custom usage gradient for RAM |
+| ![Fans page with fan speeds](media/screens/7.png)<br>Fans | ![CPU, GPU and RAM tiles in fixed colors](media/screens/8.png)<br>CPU, GPU and RAM in fixed colors |
 
-These catalog screenshots show DEMO readings rendered by BusyMon's display code and enlarged ten times.
+BusyMon rendered these frames from live readings on an Apple Silicon Mac. The images are enlarged ten times.
 
 ## Units
 
