@@ -29,7 +29,7 @@ Live readings replace DEMO by themselves when the first current sample arrives. 
 - You pressed OK in DEMO. Press OK again to return to DEMO.
 - Live readings were showing and then fresh samples stopped. The screen appears when the newest sample is 15 seconds old.
 
-For the second case, check the cable and whether the companion is still running. Press OK on the NO MAC screen to see the DEMO while you look.
+For the second case, check the cable and whether the companion is still running.
 
 ## A widget is empty or has no graph
 
@@ -52,7 +52,8 @@ Run it with `--dry-run` to see what it would do without changing anything.
 
 - **"The rustup download failed" or "does not match its pinned checksum".** The installer could not fetch Rust or refused what it fetched, and stopped before running it. Install Rust from [rustup](https://rustup.rs/), open a new terminal, and run the installer again.
 - **"rustup could not install Rust".** rustup started but did not finish, for example because the connection dropped. If rustup is present, run `"${CARGO_HOME:-$HOME/.cargo}/bin/rustup" default stable` to finish it. Then run the installer again.
-- **"Rust has no toolchain yet".** An earlier Rust install was interrupted. Run the command the message names, then run the installer again.
+- **"rustc --version failed".** If the installer prints a `rustup default stable` command, copy the whole command so it uses the same `CARGO_HOME` and `RUSTUP_HOME`. Then run the installer again.
+- **"Cannot add the Cargo bin directory to PATH because it contains a colon".** Set `CARGO_HOME` to a path without a colon and run the installer again.
 - **"Install Apple command line developer tools with xcode-select --install".** macOS could not open Apple's installer, for example in a remote session. Run `xcode-select --install` at the Mac, finish it, and run the installer again.
 - **"Apple command line developer tools are still missing after 30 minutes".** Apple's installer was cancelled or did not finish. Run `xcode-select --install` at the Mac, finish it, and run the installer again.
 - **"BusyMon requires Rust 1.88 or newer."** Update Rust, for example with `rustup update`.

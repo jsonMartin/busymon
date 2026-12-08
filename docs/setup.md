@@ -16,7 +16,7 @@ BusyMon has two parts. The **Bar app** draws the display on your BUSY Bar. The *
 | --- | --- |
 | A BUSY Bar | Connected to the Mac by USB, with HTTP API 27.12.0 or newer. A Bar with an older version refuses the app, so update the Bar's firmware first. BusyMon does not use Wi-Fi yet; see the [roadmap](../ROADMAP.md). |
 | An Apple Silicon Mac | Intel Macs are not supported. Linux and Windows companions are on the [roadmap](../ROADMAP.md). |
-| Git and Bun | To build the Bar package yourself. |
+| Git and Bun | Only to build the Bar package yourself, until BusyMon is listed in the BUSY Bar apps catalog. |
 | A Rust toolchain | The companion is built from source with Cargo. Prebuilt downloads are unavailable. Rust 1.88 or newer is required. The installer installs Rust if it is missing. |
 | Apple's command line developer tools | The installer asks macOS to install them if they are missing. You can also run `xcode-select --install` yourself. |
 
@@ -26,7 +26,7 @@ No Mac nearby? The Bar app runs by itself in [DEMO](configuration.md#demo-and-no
 
 BusyMon installs on the Bar as a `.tgz` package through the Bar's web interface.
 
-1. Get the package. Download its `.tgz` from the [BUSY Bar Apps Catalog](https://apps.busy.app/) if BusyMon is listed there, or [build it yourself](#build-the-package-yourself).
+1. Get the package. Once BusyMon is listed in the [BUSY Bar Apps Catalog](https://apps.busy.app/), download its `.tgz` there, or [build it yourself](#build-the-package-yourself).
 2. Connect the BUSY Bar to your Mac by USB and open `http://10.0.4.20`.
 3. Go to the **Apps** tab and click **Add app**.
 4. Select the `.tgz` file, click **Upload**, then click **Install app**.
@@ -35,7 +35,7 @@ These are the steps in BUSY's own guide, [Manage apps on BUSY Bar](https://docs.
 
 ### Build the package yourself
 
-This needs Git and [Bun](https://bun.sh/). Node.js is not needed. If your Mac has no Git, the first `git` command opens Apple's developer tools installer. Finish it and run the command again.
+This needs [Bun](https://bun.sh/).
 
 ```sh
 git clone https://github.com/jsonMartin/busymon
@@ -85,7 +85,7 @@ The companion and its login item are installed for your user only, and the scrip
 | `--ref REF` | Builds that tag or commit of the public repository instead of its latest code. It works when the installer is piped into `bash` or run from a file saved by itself. In a checkout, the installer always builds the local source. |
 | `--help` | Lists the options. |
 
-What the installer does about Apple's developer tools: if they are missing, it says so and runs `xcode-select --install`, which opens Apple's installer. Choose **Install** in that window. The script checks every five seconds and continues when the tools are in place, for up to 30 minutes. Press Ctrl+C to stop waiting.
+If Apple's developer tools are missing, the script runs `xcode-select --install`. Choose **Install** in Apple's window. If the command line tools are already being installed, the script waits for that installation to finish. It checks every five seconds for up to 30 minutes. Full Xcode also satisfies the developer tools requirement. Press Ctrl+C to stop waiting.
 
 If Cargo is unavailable, the installer runs `brew install rust` when Homebrew is installed. Otherwise it downloads `rustup-init` 1.29.0 from `static.rust-lang.org` and runs it after checking its SHA-256 against the value in the script. Rustup installs stable Rust with the minimal profile and leaves your shell profile alone. It uses `~/.rustup` and `~/.cargo` by default, or `RUSTUP_HOME` and `CARGO_HOME` if set. On later runs, the installer looks for Cargo in `~/.cargo/bin`, or in `$CARGO_HOME/bin` if set, when Cargo is off your `PATH`.
 
@@ -135,7 +135,7 @@ Because the login item restarts the companion whenever it exits, quitting it wit
 | Stop it until you log in again | `launchctl bootout gui/$(id -u)/io.github.jsonmartin.busymon-companion` |
 | Start it again after stopping it | `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.github.jsonmartin.busymon-companion.plist` |
 
-After `bootout`, the companion starts again at your next login. If `bootstrap` right after `bootout` reports error 5, wait a second and run it again. To stop it from starting at login at all, run the installer with `--no-autostart`.
+After `bootout`, the companion starts again at your next login. If `bootstrap` right after `bootout` reports error 5, wait a second and run it again. To remove the login item, run the installer with `--no-autostart` and the same `--prefix DIR` you used to install it, if any.
 
 Once the Bar is connected and the companion has verified the USB link, it listens on the Mac's side of that link, `10.0.4.21:47210`, and `lsof -nP -iTCP:47210 -sTCP:LISTEN` shows it. Without the Bar, a running companion retries every 5 seconds and has no listening port.
 
@@ -149,7 +149,7 @@ git pull
 ./install.sh
 ```
 
-Update the Bar app by uploading a newer package in the Bar's web interface: **Apps**, then BusyMon, then **Update app**. With a checkout and the Bar connected by USB, `bun run busy-cli app install` from `busymon/bar` installs the package you last built instead.
+Update the Bar app by uploading a newer package in the Bar's web interface: **Apps**, then BusyMon, then **Update app**.
 
 ## Uninstall
 
@@ -161,4 +161,4 @@ From a checkout, `./install.sh --uninstall` does the same. This unloads the comp
 
 If you installed by hand with Cargo, run `cargo uninstall busymon-companion`.
 
-Delete the Bar app in the Bar's web interface: **Apps**, then BusyMon, then **Delete app**. If your Bar's web interface does not offer **Delete app**, connect the Bar by USB and run `bun run busy-cli app uninstall` from `busymon/bar`. The CLI removes the app but keeps its settings on the Bar.
+Delete the Bar app in the Bar's web interface: **Apps**, then BusyMon, then **Delete app**.

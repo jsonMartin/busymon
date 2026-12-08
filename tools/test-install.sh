@@ -3,6 +3,22 @@ set -euo pipefail
 
 [[ "$(uname -s)/$(uname -m)" == Darwin/arm64 ]] || { printf '%s\n' 'Run this test on Apple Silicon macOS.' >&2; exit 1; }
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+skip_build="${BUSYMON_TEST_SKIP_BUILD:-0}"
+if [[ "$skip_build" != 1 ]]; then
+  # A temporary prefix isolates BusyMon, but the installer can bootstrap prerequisites outside it.
+  if ! developer_dir="$(xcode-select -p 2>/dev/null)" || [[ -z "$developer_dir" ]] ||
+    { [[ "$developer_dir" == /Library/Developer/CommandLineTools ]] && ! /usr/sbin/pkgutil --pkg-info=com.apple.pkg.CLTools_Executables >/dev/null 2>&1; } ||
+    ! xcrun --find clang >/dev/null 2>&1; then
+    printf '%s\n' 'The installer self-check needs working Apple developer tools. Install them before running it.' >&2
+    exit 1
+  fi
+  # A rustup shim can fetch a missing toolchain even when it is only asked for --version.
+  export RUSTUP_AUTO_INSTALL=0
+  if ! cargo --version >/dev/null 2>&1 || ! rustc --version >/dev/null 2>&1; then
+    printf '%s\n' 'The installer self-check needs working cargo and rustc on PATH. Set up Rust before running it.' >&2
+    exit 1
+  fi
+fi
 test_dir="$(mktemp -d "${TMPDIR:-/tmp}/busymon-install.XXXXXX")"
 trap 'trash "$test_dir"' EXIT
 trap 'printf "FAIL at line %s\n" "$LINENO" >&2' ERR
@@ -20,9 +36,19 @@ EOF
 chmod +x "$test_dir/stubs/launchctl"
 export PATH="$test_dir/stubs:$PATH"
 
-if [[ "${BUSYMON_TEST_SKIP_BUILD:-0}" == 1 ]]; then
+if [[ "$skip_build" == 1 ]]; then
   printf '%s\n' 'Stub mode: Cargo install and uninstall are simulated; no companion build is tested.'
   export BUSYMON_TEST_COMPANION="$repo/companion"
+  cat > "$test_dir/stubs/xcode-select" <<'EOF'
+#!/bin/bash
+[[ "$*" == -p ]] || exit 99
+printf '%s\n' /Applications/Xcode.app/Contents/Developer
+EOF
+  cat > "$test_dir/stubs/rustc" <<'EOF'
+#!/bin/bash
+[[ "$*" == --version ]] || exit 99
+printf '%s\n' 'rustc 1.88.0'
+EOF
   cat > "$test_dir/stubs/cargo" <<'EOF'
 #!/bin/bash
 set -euo pipefail
@@ -40,7 +66,7 @@ case "$1" in
   *) exit 99 ;;
 esac
 EOF
-  chmod +x "$test_dir/stubs/cargo"
+  chmod +x "$test_dir/stubs/"{cargo,rustc,xcode-select}
 fi
 
 installer=(/bin/bash "$repo/install.sh" --prefix "$test_dir/install & test")
@@ -92,7 +118,7 @@ plan="$(/bin/bash -s -- --dry-run --prefix "$test_dir/piped" < "$repo/install.sh
 printf '%s\n' 'PASS: piped from stdin, the dry-run builds from the public repository.'
 
 plan="$(HOME="$test_dir/empty-home" CARGO_HOME="$test_dir/empty-cargo" PATH=/usr/bin:/bin /bin/bash "$repo/install.sh" --dry-run --prefix "$test_dir/no-rust")"
-[[ "$plan" == *'rustup/archive/1.29.0/aarch64-apple-darwin/rustup-init'*'--no-modify-path'* ]]
+[[ "$plan" == *'rustup/archive/1.29.0/aarch64-apple-darwin/rustup-init'*'Expected SHA-256:'*'--no-modify-path'* ]]
 printf '%s\n' 'PASS: without Cargo or Homebrew, the dry-run plans the pinned rustup install.'
 
 [[ ! -e "$BUSYMON_TEST_LAUNCHCTL_MARKER" ]]

@@ -56,11 +56,11 @@ The installer sets up Rust and Apple's command line developer tools if they are 
 
 You need a BUSY Bar with current firmware and an Apple Silicon Mac. The companion builds with [Rust](https://rustup.rs/) 1.88 or newer and Apple's developer tools. The installer sets up either prerequisite if it is missing.
 
-> **Try it first.** Do step 1 alone and open BusyMon on the Bar. After a short welcome on first launch, and with no companion answering, a labeled DEMO of every page starts within about three seconds.
+> **Try it first.** Put only the Bar app on the Bar (step 1) and open it. With no companion answering, BusyMon starts a labeled DEMO of every page after about three seconds.
 
-<a name="bar-app"></a>**1. Put BusyMon on the Bar.** Build the `.tgz` package with the four commands below, or download it from the [BUSY Bar Apps Catalog](https://apps.busy.app/) if BusyMon is listed there. Connect the Bar by USB, open `http://10.0.4.20`, and choose **Apps**, **Add app**, **Upload**, then **Install app**.
+<a name="bar-app"></a>**1. Put BusyMon on the Bar.** Build the `.tgz` package with the four commands below, or download it from the [BUSY Bar Apps Catalog](https://apps.busy.app/) once BusyMon is listed there. Connect the Bar by USB, open `http://10.0.4.20`, and choose **Apps**, **Add app**, **Upload**, then **Install app**.
 
-<details open>
+<details>
 <summary>Build the Bar package with Git and <a href="https://bun.sh/">Bun</a> (four commands; install Bun from bun.sh first if <code>bun --version</code> fails)</summary>
 
 ```sh
@@ -70,7 +70,7 @@ bun install
 bun run build
 ```
 
-From `busymon/bar`, the package is `dist/io.github.jsonmartin.busymon.tgz`. Upload it as step 1 describes. If your Mac has no Git, the first `git` command opens Apple's developer tools installer. Finish it and run the command again. The [setup guide](docs/setup.md#build-the-package-yourself) also shows how to upload it from the terminal.
+The package is `bar/dist/io.github.jsonmartin.busymon.tgz`. Upload it the same way. The [setup guide](docs/setup.md#build-the-package-yourself) also shows how to upload it from the terminal.
 
 </details>
 
@@ -89,7 +89,8 @@ The installer builds `busymon-companion` with Cargo, puts it in `~/.local/bin`, 
 
 - Add `-s -- --dry-run` after `bash` to see everything it would do while changing nothing.
 - Add `-s -- --uninstall` after `bash` to remove it again.
-- If Apple's developer tools are missing, the script opens Apple's installer. Choose **Install** in that window. The script waits for it to finish.
+- Add `-s -- --no-autostart` after `bash` to run the companion yourself. If you installed with `--prefix DIR`, include the same `--prefix DIR` to remove its login item.
+- If Apple's developer tools are missing, the script opens Apple's installer. Choose **Install** in that window. The script also waits if an installation is already in progress.
 - If Cargo is missing, the script runs `brew install rust` when Homebrew is available. Otherwise, it installs Rust for your user with [rustup](https://rustup.rs/) 1.29.0 after verifying its SHA-256 against a pinned value. It leaves your shell profile alone.
 - Prefer to read it first? It is one file, [`install.sh`](install.sh). From the top folder of a checkout, `./install.sh` does the same and builds your local copy.
 - The Bar needs HTTP API 27.12.0 or newer. A Bar with older firmware refuses the app.

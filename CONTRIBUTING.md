@@ -40,7 +40,7 @@ shellcheck install.sh companion/install.sh tools/test-install.sh
 bash tools/test-install.sh
 ```
 
-The self-check builds the companion into a temporary folder and never touches your real login items or `~/.local`. It needs an Apple Silicon Mac running macOS 15 or newer.
+The self-check builds the companion into a temporary folder and never touches your real login items or `~/.local`. It needs an Apple Silicon Mac running macOS 15 or newer, with working Apple developer tools and `cargo` and `rustc` on `PATH`. To exercise the script with simulated developer tools, Cargo and rustc, run `BUSYMON_TEST_SKIP_BUILD=1 bash tools/test-install.sh`.
 
 ### Prior verification
 
