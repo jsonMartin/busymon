@@ -74,7 +74,7 @@ You agree to tell the Project Owner of any facts or circumstances of which You b
 
 ## 12. Records, changes and general terms
 
-**Record.** The Project Owner keeps a record of your signature: your GitHub username, the name and email address you provide, the date, and the version of this agreement. The record is used to show that You agreed to it, and is kept for as long as the Project Owner relies on Your Contributions.
+**Record.** When You sign, the Project Owner keeps a record of Your GitHub username and account ID, the pull request and comment You signed in, and the date and time You signed. The version of this agreement You signed is the one published at that time. The name and email address in Your commits also stay in the Project's history. The record is used to show that You agreed to this agreement, and is kept for as long as the Project Owner relies on Your Contributions.
 
 **New versions.** The Project Owner may publish a new version of this agreement. A new version applies only to Contributions You submit after You sign it, and CLA Assistant will ask You to sign it again.
 

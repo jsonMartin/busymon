@@ -27,6 +27,7 @@ jobs:
           PERSONAL_ACCESS_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
         with:
           path-to-document: 'https://github.com/jsonMartin/busymon/blob/develop/CLA.md'
+          # A new CLA version must use a new signatures path (for example signatures/version2/cla.json) so contributors re-sign.
           path-to-signatures: 'signatures/version1/cla.json'
           branch: 'main'
           remote-organization-name: 'jsonMartin'
