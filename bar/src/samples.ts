@@ -65,6 +65,14 @@ export function pageMetricIds(
 
 export type Reading = readonly (number | null)[];
 type HistoryRow = readonly [position: number, ...columns: (number | null)[]];
+export type AlertSample = Readonly<{
+  epoch: number;
+  last: number;
+  age: number;
+  cur: Reading;
+  columns: ReadonlyMap<string, number>;
+  rows: readonly HistoryRow[];
+}>;
 type Metric = { name: string; unit: string; max?: number; logicalNumber?: number; fanNumber?: string };
 type Catalogue = { epoch: number; metrics: Map<string, Metric> };
 const EMPTY_METRICS: ReadonlyMap<string, Metric> = new Map();
@@ -222,7 +230,7 @@ export class SampleWindow {
     this.catalogue = { epoch, metrics };
   }
 
-  accept(body: unknown, arrivedAt: number): boolean {
+  accept(body: unknown, arrivedAt: number, onAlertSample?: (sample: AlertSample) => void): boolean {
     const data = object(body);
     if (!this.catalogue || data.v !== 2 || data.step !== this.step) {
       throw new Error("Unsupported sample version or step");
@@ -287,6 +295,10 @@ export class SampleWindow {
     const seen = this.seen?.epoch === this.catalogue.epoch && this.seen.last === last ? this.seen.at : undefined;
     this.sampledAt = estimate === undefined || seen === undefined ? estimate : Math.min(seen, estimate);
     if (this.sampledAt !== undefined) this.seen = { epoch: this.catalogue.epoch, last, at: this.sampledAt };
+    // Only this reply can supply a missing cursor to the alert evaluator.
+    if (onAlertSample && this.step === 1 && age !== null) {
+      onAlertSample({ epoch: this.catalogue.epoch, last, age, cur: current, columns: this.columns, rows: acceptedRows });
+    }
     return this.sampledAt !== undefined;
   }
 
