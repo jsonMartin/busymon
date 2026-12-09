@@ -212,15 +212,53 @@ test("a catalogue epoch change during sustain discards the old crossing", () => 
   expect(at(14, 0.98, [], 2)?.epoch).toBe(2);
 });
 
-test("transport and evaluation delay count against freshness", () => {
-  for (const [received, evaluated] of [[5_000, 5_000], [4_005, 4_497]]) {
+test("rejects a late reply at the freshness boundary despite a qualifying sustain", () => {
+  for (const [received, evaluated, expected] of [
+    [7_020, 7_496, 5], [7_020, 7_497, undefined], [8_000, 8_000, undefined],
+  ] as const) {
     const { at, reply, ids } = fixture();
     at(0, 0.8);
-    for (let second = 1; second <= 3; second++) at(second, 0.98);
-    expect(reply(snapshot(1, 5, ids, [0.98], [], 2_500), stamp(4_000), stamp(received), stamp(evaluated)))
-      .toBeUndefined();
-    for (let second = 6; second <= 10; second++) expect(at(second, 0.98)).toBeUndefined();
+    reply(snapshot(1, 2, ids, [0.98], []), stamp(1_450), stamp(1_450));
+    reply(snapshot(1, 3, ids, [0.98], []), stamp(4_100), stamp(4_100));
+    reply(snapshot(1, 4, ids, [0.98], [], 2_489), stamp(6_990), stamp(7_000));
+    const event = reply(snapshot(1, 5, ids, [0.98], [], 2_500), stamp(7_000), stamp(received), stamp(evaluated));
+    expect(event?.last).toBe(expected);
   }
+});
+
+test("cooldown remains conservative across detected forward and backward steps", () => {
+  for (const offset of [-60_000, 60_000]) {
+    const { at, evaluator, reply, ids } = fixture({ ...cpuRule, sustain: 1 });
+    at(0, 0.8);
+    at(1, 0.98);
+    at(2, 0.98);
+    const first = at(3, 0.98)!;
+    expect(first.last).toBe(4);
+    evaluator.cueStarted(first);
+    for (let second = 4; second <= 15; second++) {
+      const value = second === 4 || (second >= 8 && second <= 12) ? 0.8 : 0.98;
+      const now = stamp(second * 1_000 + offset, 1);
+      expect(reply(snapshot(1, second + 1, ids, [value], []), now, now)?.last)
+        .toBe(second === 15 ? 16 : undefined);
+    }
+  }
+});
+
+test("a missing cue-start reading recovers with a fresh cooldown and crossing", () => {
+  const { at, evaluator, setClock } = fixture({ ...cpuRule, sustain: 1, cooldown: 1 });
+  at(0, 0.8);
+  at(1, 0.98);
+  at(2, 0.98);
+  const first = at(3, 0.98)!;
+  expect(first.last).toBe(4);
+  setClock(undefined);
+  evaluator.cueStarted(first);
+  at(4, 0.8);
+  for (let second = 5; second <= 8; second++) expect(at(second, 0.98)).toBeUndefined();
+  at(9, 0.8);
+  at(10, 0.98);
+  at(11, 0.98);
+  expect(at(12, 0.98)?.last).toBe(13);
 });
 
 test("arrival jitter cannot manufacture sustain", () => {

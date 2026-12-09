@@ -39,8 +39,8 @@ export class AlertEvaluator {
   private seen: SeenSample | undefined;
   private armed = false;
   private firstHigh: { latest: number; last: number } | undefined;
-  private pending: { event: AlertEvent; emittedAt: number } | undefined;
-  private cooldownUntil = -Infinity;
+  private pending: { event: AlertEvent; emittedAt: AlertClockReading } | undefined;
+  private cooldown: { until: number; continuity: number } | "awaiting-clock" | undefined;
 
   constructor(rule: AlertSettings, clock: VerifiedAlertClock) {
     this.rule = rule;
@@ -54,7 +54,7 @@ export class AlertEvaluator {
     this.rule = rule;
     this.interrupt();
     this.pending = undefined;
-    this.cooldownUntil = -Infinity;
+    this.cooldown = undefined;
   }
 
   // Call when the live feed is lost, rejected or replaced by a simulated feed.
@@ -66,10 +66,19 @@ export class AlertEvaluator {
   // The event is available before output. Measure cooldown at the actual cue start.
   cueStarted(event: AlertEvent): void {
     if (this.pending?.event !== event) return;
-    const now = this.clock.read();
-    if (!now || !Number.isFinite(now.ms) || now.ms < this.pending.emittedAt) return;
-    this.cooldownUntil = now.ms + this.clock.maxReadErrorMs + this.rule.cooldown * MS_PER_SECOND;
+    const { emittedAt } = this.pending;
     this.pending = undefined;
+    this.cooldown = "awaiting-clock";
+    const now = this.clock.read();
+    if (now && Number.isFinite(now.ms) &&
+        (now.continuity !== emittedAt.continuity || now.ms >= emittedAt.ms)) this.startCooldown(now);
+  }
+
+  private startCooldown(now: AlertClockReading): void {
+    this.cooldown = {
+      until: now.ms + this.clock.maxReadErrorMs + this.rule.cooldown * MS_PER_SECOND,
+      continuity: now.continuity,
+    };
   }
 
   evaluate(
@@ -85,6 +94,11 @@ export class AlertEvaluator {
       Number.isFinite(sent.ms) && Number.isFinite(received.ms) && Number.isFinite(now.ms) &&
       sent.continuity === received.continuity && sent.continuity === now.continuity &&
       sent.ms <= received.ms && received.ms <= now.ms;
+    if (validClock && this.cooldown &&
+        (this.cooldown === "awaiting-clock" || this.cooldown.continuity !== now.continuity)) {
+      // A reading in the recovered interval is a safe upper bound for starting a full cooldown.
+      this.startCooldown(now);
+    }
     const uninterrupted = validClock && previousBounds && sent.continuity === previousBounds.evaluated.continuity &&
       sent.ms >= previousBounds.evaluated.ms && now.ms + q - previousBounds.earliest < ALERT_STALE_MS;
     if (!uninterrupted || previous?.epoch !== epoch) this.interrupt();
@@ -119,17 +133,19 @@ export class AlertEvaluator {
     }
     if (!this.armed) return;
     if (!this.firstHigh) {
-      if (this.pending || bounds.earliest < this.cooldownUntil) {
+      if (this.pending || this.cooldown === "awaiting-clock" ||
+          (this.cooldown && bounds.earliest < this.cooldown.until)) {
         this.interrupt();
         return;
       }
+      this.cooldown = undefined;
       this.firstHigh = { latest: bounds.latest, last };
       return;
     }
     if (last - this.firstHigh.last < this.rule.sustain ||
         bounds.earliest - this.firstHigh.latest < this.rule.sustain * MS_PER_SECOND) return;
     const event = { metric: this.rule.metric, value, epoch, last };
-    this.pending = { event, emittedAt: bounds.evaluated.ms };
+    this.pending = { event, emittedAt: bounds.evaluated };
     this.interrupt();
     return event;
   }
