@@ -65,13 +65,15 @@ Any widget can go in any slot. A slot can also be **Empty**.
 | RAM | Memory used, as Activity Monitor reports it, or memory pressure. Choose with the widget's **Reading** setting. |
 | Memory pressure | The system's memory pressure reading |
 | Power | System power in watts, or chip power when system power is unavailable |
-| Power split | Power by component |
+| Power split | CPU, GPU and Neural Engine power, plus total system power (**P**). **P** replaces the DRAM column (**D**) from 1.0.0. |
 | SSD | Read and write rates |
 | Temperatures | CPU and GPU temperatures |
 | Fans | Fan speeds |
 | Network | Receive and transmit rates |
 
 Which readings are available depends on your Mac. See [Readings on a Mac](companion.md#readings-on-a-mac). A series with no readings has no graph, and missing samples leave gaps in a graph.
+
+The Power split total uses a fixed ceiling in watts. BusyMon uses Apple's measured wall power under test load when the Mac model and chip match a published configuration. Otherwise it estimates from the MacBook Air model or Apple M-series chip tier, with a 150 W default for unknown hardware, older feeds without a fixed scale, and DEMO. Wattage readings at or above the ceiling fill all ten rows. Available load and adapter wattage can vary. Compact Power split tiles label the busiest component. CPU, GPU and Neural Engine each use a 60 W scale. The standalone Power widget uses 250 W.
 
 Each widget has a **Show widget** switch. Turning it off clears the slots assigned to that widget. A RAM slot whose **Reading** is memory pressure still follows RAM's switch and uses the memory pressure colors. A page with no widgets left is skipped.
 

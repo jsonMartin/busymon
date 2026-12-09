@@ -1,4 +1,5 @@
 use std::ffi::c_char;
+use std::process::Command;
 use std::ptr::null_mut;
 use std::time::Instant;
 
@@ -7,6 +8,7 @@ use core_foundation::boolean::CFBoolean;
 use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
 use core_foundation::number::CFNumber;
 use core_foundation::string::CFString;
+use macmon::sources::IOServiceIterator;
 use nix::libc;
 
 use super::{IOObjectRelease, IORegistryEntryCreateCFProperty};
@@ -22,6 +24,23 @@ unsafe extern "C" {
 
 const CPU_STATES: usize = libc::CPU_STATE_MAX as usize;
 pub type CpuTicks = Vec<[u32; CPU_STATES]>;
+
+pub fn mac_identity() -> Option<(String, String)> {
+    let output = Command::new("/usr/sbin/sysctl")
+        .args(["-e", "machdep.cpu.brand_string", "hw.model"])
+        .output()
+        .ok()?;
+    let text = std::str::from_utf8(&output.stdout).ok()?;
+    // sysctl can return one named value even if the other key is unavailable.
+    let value = |prefix| {
+        text.lines()
+            .find_map(|line| line.strip_prefix(prefix))
+            .map_or("", str::trim)
+    };
+    let brand = value("machdep.cpu.brand_string=");
+    let model = value("hw.model=");
+    (!brand.is_empty() || !model.is_empty()).then(|| (brand.into(), model.into()))
+}
 
 #[allow(deprecated)]
 pub fn cpu_ticks() -> Option<CpuTicks> {
@@ -132,6 +151,35 @@ impl RegistryEntry {
     }
 }
 
+pub fn has_installed_battery() -> bool {
+    IOServiceIterator::new("AppleSmartBattery").is_ok_and(|mut services| {
+        services.any(|(entry, _)| {
+            // A desktop may publish the service with BatteryInstalled set to false.
+            RegistryEntry(entry)
+                .property("BatteryInstalled")
+                .and_then(|value| value.downcast::<CFBoolean>())
+                .is_none_or(bool::from)
+        })
+    })
+}
+
+pub fn raw_system_power(
+    has_battery: bool,
+    mut read: impl FnMut(&str) -> Option<f32>,
+) -> Option<f64> {
+    // The DC keys describe whole-system draw only on Macs without an internal battery.
+    let keys: &[_] = if has_battery {
+        &["PSTR"]
+    } else {
+        &["PSTR", "PDTR", "PD0R"]
+    };
+    keys.iter().find_map(|key| {
+        read(key)
+            .filter(|watts| watts.is_finite() && *watts > 0.0)
+            .map(f64::from)
+    })
+}
+
 fn dict_value(dictionary: &CFDictionary, key: &'static str) -> Option<CFType> {
     let value = dictionary.find(CFString::from_static_string(key).as_CFTypeRef())?;
     Some(unsafe { CFType::wrap_under_get_rule(*value) })
@@ -219,6 +267,38 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn raw_system_power_uses_the_first_positive_sensor_for_the_machine() {
+        let sample = |has_battery, readings: [Option<f32>; 3]| {
+            raw_system_power(has_battery, |key| match key {
+                "PSTR" => readings[0],
+                "PDTR" => readings[1],
+                "PD0R" => readings[2],
+                _ => panic!("Unexpected power sensor: {key}"),
+            })
+        };
+        assert_eq!(
+            sample(false, [Some(12.5), Some(25.0), Some(30.0)]),
+            Some(12.5)
+        );
+        assert_eq!(
+            sample(false, [Some(0.0), Some(25.0), Some(30.0)]),
+            Some(25.0)
+        );
+        assert_eq!(sample(false, [Some(0.0), None, Some(30.0)]), Some(30.0));
+        assert_eq!(sample(false, [None, Some(0.0), None]), None);
+        assert_eq!(
+            sample(false, [Some(f32::INFINITY), Some(f32::NAN), Some(-3.0)]),
+            None
+        );
+        assert_eq!(
+            sample(true, [Some(12.5), Some(25.0), Some(30.0)]),
+            Some(12.5)
+        );
+        assert_eq!(sample(true, [Some(0.0), Some(25.0), Some(30.0)]), None);
+        assert_eq!(sample(true, [None, Some(25.0), Some(30.0)]), None);
+    }
 
     #[test]
     fn cpu_uses_overall_tick_share_and_rejects_invalid_pairs() {
