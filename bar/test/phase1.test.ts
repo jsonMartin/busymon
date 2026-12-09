@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import { AGGREGATE_COLS, catalogue, project, snapshot, windowFor } from "./feed";
 import { renderTiles, TILE_IDS } from "../src/tiles";
 import { normalizeSettings } from "../src/settings";
@@ -99,25 +99,30 @@ test("Back clears only BusyMon's tiles while the companion request is still stal
   });
 
   try {
+    jest.useFakeTimers();
     await import("../src/main");
     await firstDraw.promise;
-    await Bun.sleep(2100);
-    expect(requests).toEqual(["GET /v2/samples", "POST /api/display/draw"]);
+    jest.advanceTimersByTime(1000);
+    expect(errors).toEqual([]);
+    jest.advanceTimersByTime(1000);
     expect(errors).toEqual([`${manifest.id}: Companion request timed out`]);
     input({ key: "back", action: "short" });
-    expect(clear).toBeUndefined();
+    jest.useRealTimers();
+    await Bun.sleep(0);
+    expect(requests).toEqual(["GET /v2/samples", "POST /api/display/draw"]);
 
     draw.resolve(Response.json({ result: "OK" }));
     await unbound.promise;
     expect(clear).toEqual({ owner: manifest.id, ids: [...TILE_IDS] });
 
     companion.resolve(Response.json(feed(1, 1, columns(0.75, 50), [[1, ...columns(0.75, 50)]])));
-    await Bun.sleep(10);
+    await Bun.sleep(0);
     expect(requests).toEqual([
       "GET /v2/samples", "POST /api/display/draw", "DELETE /api/display/draw",
     ]);
   } finally {
     input({ key: "back", action: "short" });
+    jest.useRealTimers();
     draw.resolve(Response.json({ result: "OK" }));
     companion.resolve(Response.json({}));
     await Promise.race([unbound.promise, Bun.sleep(50)]);

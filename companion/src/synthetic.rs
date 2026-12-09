@@ -154,6 +154,13 @@ mod tests {
     use crate::history::{History, Step};
 
     #[test]
+    fn rejects_unknown_synthetic_scenario_names() {
+        for name in ["", "Steady", "mixed_pages", "random"] {
+            assert!(name.parse::<Scenario>().is_err(), "accepted {name:?}");
+        }
+    }
+
+    #[test]
     fn synthetic_scenarios_fill_the_raw_feed_and_keep_missing_values() {
         let ids = [
             "cpu",

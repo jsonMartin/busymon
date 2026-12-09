@@ -252,6 +252,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::metrics::MacReading;
 
     fn observations(values: &[(&str, f64)]) -> Vec<Observation> {
         values
@@ -278,6 +279,44 @@ mod tests {
                 "cols": [], "missing": ["cpu", "fan.0"], "cur": [], "rows": [],
             })
         );
+    }
+
+    #[test]
+    fn populated_catalogue_serializes_required_and_optional_metric_fields() {
+        let mut history = History::new(100);
+        let reading = MacReading {
+            cpu: Some(0.125),
+            ram_used: Some(22_000_000_000.0),
+            ram_total: Some(34_359_738_368.0),
+            ..MacReading::default()
+        };
+        history.push(Duration::ZERO, reading.observations());
+        assert_eq!(
+            wire(history.catalogue()),
+            json!({
+                "v": 2, "epoch": 101, "features": [],
+                "metrics": [
+                    {"id": "cpu", "name": "system.cpu.utilization", "unit": "1"},
+                    {"id": "mem.used", "name": "system.memory.usage", "unit": "By",
+                     "attrs": {"system.memory.state": "used"}, "max": 34_359_738_368.0}
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn sample_cursor_always_advances_and_rounds_half_second_ties_down() {
+        let mut history = History::new(100);
+        for (at, last) in [
+            (Duration::ZERO, 1),
+            (Duration::ZERO, 2),
+            (Duration::from_millis(2_500), 4),
+            (Duration::from_millis(5_000) + Duration::from_nanos(1), 7),
+        ] {
+            history.push(at, vec![]);
+            let snapshot = history.snapshot(Step::Second, 0, &["cpu"], at);
+            assert_eq!(snapshot.last, last, "at {at:?}");
+        }
     }
 
     #[test]
