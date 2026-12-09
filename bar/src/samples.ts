@@ -12,6 +12,9 @@ export const MEMORY_PRESSURE_LEVEL = "mem.pressure.level";
 export const CATALOGUE = "http://10.0.4.21:47210/v2/metrics";
 const SAMPLES = "http://10.0.4.21:47210/v2/samples";
 const ID = /^[a-z0-9_-]+(?:\.[a-z0-9_-]+){0,2}$/;
+const DEFAULT_POWER_SCALE_WATTS = 150;
+const MIN_POWER_SCALE_WATTS = 20;
+const MAX_POWER_SCALE_WATTS = 500;
 
 type Candidate = { ids: readonly string[]; label?: string };
 type MetricFamily = "fans" | "cores";
@@ -74,7 +77,7 @@ export type Frame = {
   columns: ReadonlyMap<string, number>;
   metrics: ReadonlyMap<string, Metric>;
   ramTotal: number | undefined;
-  powerScaleWatts: number | undefined;
+  powerScaleWatts: number;
 };
 
 export function widgetSource(frame: Frame, widget: keyof typeof WIDGET_METRICS): Candidate | undefined {
@@ -102,8 +105,8 @@ function cursor(value: unknown): number {
 function powerScaleWatts(value: unknown): number | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
   const { source, watts } = value as Record<string, unknown>;
-  if ((source === "table" || source === "peak_hold") &&
-      typeof watts === "number" && Number.isFinite(watts) && watts > 0) return watts;
+  if ((source === "table" || source === "estimate") &&
+      typeof watts === "number" && watts >= MIN_POWER_SCALE_WATTS && watts <= MAX_POWER_SCALE_WATTS) return watts;
   return undefined;
 }
 
@@ -142,7 +145,7 @@ export class SampleWindow {
   // Outlives projection resets so a delayed copy of an already-seen sample cannot look newer.
   private seen: { epoch: number; last: number; at: number } | undefined;
   private current: Reading | undefined;
-  private powerScaleWatts: number | undefined;
+  private powerScale: { epoch: number; watts: number } | undefined;
   private cols: string[] | undefined;
   private columns = new Map<string, number>();
   private rows = new Array<HistoryRow | undefined>(HISTORY_SIZE);
@@ -176,7 +179,6 @@ export class SampleWindow {
     this.last = 0;
     this.sampledAt = undefined;
     this.current = undefined;
-    this.powerScaleWatts = undefined;
     this.cols = undefined;
     this.columns = new Map();
     this.rows.fill(undefined);
@@ -210,6 +212,7 @@ export class SampleWindow {
       });
     }
     if (this.catalogue?.epoch !== epoch) this.reset();
+    if (this.powerScale?.epoch !== epoch) this.powerScale = undefined;
     this.catalogue = { epoch, metrics };
   }
 
@@ -264,7 +267,12 @@ export class SampleWindow {
     this.cols = cols;
     this.last = last;
     this.current = current;
-    this.powerScaleWatts = known.has("power.sys") ? powerScaleWatts(data.power_scale) : undefined;
+    if (!this.powerScale && age !== null && known.has("power.sys")) {
+      this.powerScale = {
+        epoch: this.catalogue.epoch,
+        watts: powerScaleWatts(data.power_scale) ?? DEFAULT_POWER_SCALE_WATTS,
+      };
+    }
     // The companion measures age as it answers, so arrival minus age ignores request latency. A delayed
     // repeat of the same sample estimates the same moment later, so it cannot make that sample look newer.
     const estimate = age === null ? undefined : arrivedAt - age;
@@ -304,7 +312,7 @@ export class SampleWindow {
       columns: this.columns,
       metrics: this.metrics,
       ramTotal: this.catalogue?.metrics.get("mem.used")?.max,
-      powerScaleWatts: this.powerScaleWatts,
+      powerScaleWatts: this.powerScale?.watts ?? DEFAULT_POWER_SCALE_WATTS,
     };
   }
 }

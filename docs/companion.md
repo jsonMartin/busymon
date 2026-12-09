@@ -42,7 +42,7 @@ A metric appears in the feed after its first successful reading. A Mac without a
 | CPU, per-core CPU, GPU, RAM, network | Works |
 | Memory pressure | Works where macOS reports it |
 | Power | Works. Uses chip power when system power is unavailable. |
-| Power split | Shows CPU, GPU and Neural Engine power where available. The total (**P**) requires a system power reading. |
+| Power split | Shows CPU, GPU and Neural Engine power where available. The total (**P**) requires a system power reading and uses a fixed scale for the Mac. |
 | SSD | Works. Uses aggregate disk I/O when internal SSD rates are unavailable. |
 | Temperatures | Works where sensors are available |
 | Fans | Works where fans report speeds |

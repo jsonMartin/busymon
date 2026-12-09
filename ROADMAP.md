@@ -38,7 +38,7 @@ The last work that went into the release:
 
 ## Soon after version 1
 
-- Version 1.0.1 scales the Power split total for Macs. Estimated scales for Linux and Windows follow once the Mac scale is working.
+- Version 1.0.1 sets a fixed ceiling for the Power split total on Macs. Estimated scales for Linux and Windows follow once the Mac scale is working.
 - Graph styles you can choose per widget, such as lines or mirrored lanes, on every layout
 - A richer RAM page that splits memory into app, wired and compressed, with swap
 

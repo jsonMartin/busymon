@@ -23,7 +23,7 @@ use macmon::sources::IOServiceIterator;
 use history::{EPOCH_MASK, History, sample_time};
 use metrics::{MacReading, Observation};
 use native::{CpuTicks, SsdCounters, cpu_ticks, cpu_usage, cpu_usage_per_core, mac_identity};
-use power_scale::documented_watts;
+use power_scale::PowerScale;
 use synthetic::Synthetic;
 
 unsafe extern "C" {
@@ -204,14 +204,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut random = [0_u8; 8];
     File::open("/dev/urandom")?.read_exact(&mut random)?;
     let epoch = u64::from_ne_bytes(random) & EPOCH_MASK;
-    let table_watts = if synthetic.is_none() {
-        mac_identity().and_then(|(brand, model)| documented_watts(&brand, &model))
-    } else {
-        None
-    };
-    let history = Arc::new(Mutex::new(
-        History::new(epoch).with_power_scale(table_watts),
-    ));
+    let mut history = History::new(epoch);
+    if synthetic.is_none()
+        && let Some((brand, model)) = mac_identity()
+    {
+        history = history.with_power_scale(PowerScale::for_mac(&brand, &model));
+    }
+    let history = Arc::new(Mutex::new(history));
     let sampler_history = Arc::clone(&history);
     thread::Builder::new()
         .name("macmon".into())
@@ -363,8 +362,8 @@ mod tests {
     #[ignore = "requires a supported physical Mac"]
     fn samples_native_cpu_gpu_and_internal_ssd() {
         let (brand, model) = mac_identity().expect("read the Mac chip and model with sysctl");
-        let table_watts = documented_watts(&brand, &model);
-        println!("Mac identity: {brand} / {model}, documented scale: {table_watts:?} W");
+        let power_scale = PowerScale::for_mac(&brand, &model);
+        println!("Mac identity: {brand} / {model}");
         let mut sampler = Macmon::new().expect("initialize macmon");
         let reading = sampler.sample().expect("take one native sample");
         let now = sample_time().unwrap();
@@ -392,7 +391,7 @@ mod tests {
             values["net.tx"]
         );
         let system_power = values["power.sys"];
-        let mut history = History::new(0).with_power_scale(table_watts);
+        let mut history = History::new(0).with_power_scale(power_scale);
         history.push(now, reading);
         let response =
             serde_json::to_value(history.snapshot(history::Step::Second, 0, &["power.sys"], now))
@@ -400,11 +399,7 @@ mod tests {
         println!("Serialized /v2/samples snapshot: {response}");
         if let Some(watts) = system_power {
             assert!(watts.is_finite() && watts > 0.0);
-            let expected = match table_watts {
-                Some(table) => json!({"source": "table", "watts": table}),
-                None => json!({"source": "peak_hold", "watts": watts}),
-            };
-            assert_eq!(response["power_scale"], expected);
+            assert_eq!(response["power_scale"], json!(power_scale));
         } else {
             assert!(response.get("power_scale").is_none());
         }

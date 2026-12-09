@@ -26,15 +26,19 @@ pub type CpuTicks = Vec<[u32; CPU_STATES]>;
 
 pub fn mac_identity() -> Option<(String, String)> {
     let output = Command::new("/usr/sbin/sysctl")
-        .args(["-n", "machdep.cpu.brand_string", "hw.model"])
+        .args(["-e", "machdep.cpu.brand_string", "hw.model"])
         .output()
         .ok()?;
-    if !output.status.success() {
-        return None;
-    }
     let text = std::str::from_utf8(&output.stdout).ok()?;
-    let mut lines = text.lines();
-    Some((lines.next()?.trim().into(), lines.next()?.trim().into()))
+    // sysctl can return one named value even if the other key is unavailable.
+    let value = |prefix| {
+        text.lines()
+            .find_map(|line| line.strip_prefix(prefix))
+            .map_or("", str::trim)
+    };
+    let brand = value("machdep.cpu.brand_string=");
+    let model = value("hw.model=");
+    (!brand.is_empty() || !model.is_empty()).then(|| (brand.into(), model.into()))
 }
 
 #[allow(deprecated)]

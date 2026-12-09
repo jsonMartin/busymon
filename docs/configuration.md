@@ -71,7 +71,7 @@ Any widget can go in any slot. A slot can also be **Empty**.
 
 Which readings are available depends on your Mac. See [Readings on a Mac](companion.md#readings-on-a-mac). A series with no readings has no graph, and missing samples leave gaps in a graph.
 
-The Power split total uses the Mac model's measured maximum where Apple publishes a comparable figure, or a recent peak that falls slowly. Older companions and DEMO use the highest total visible in the graph. Compact Power split tiles label the busiest component. CPU, GPU and Neural Engine each use a 60 W scale. The standalone Power widget uses 250 W.
+The Power split total uses a fixed ceiling in watts. BusyMon uses Apple's measured wall power under test load when the Mac model and chip match a published configuration. Otherwise it estimates from the MacBook Air model or Apple M-series chip tier, with a 150 W default for unknown hardware, older feeds without a fixed scale, and DEMO. Wattage readings at or above the ceiling fill all ten rows. Available load and adapter wattage can vary. Compact Power split tiles label the busiest component. CPU, GPU and Neural Engine each use a 60 W scale. The standalone Power widget uses 250 W.
 
 Each widget has a **Show widget** switch. Turning it off clears the slots assigned to that widget. A RAM slot whose **Reading** is memory pressure still follows RAM's switch and uses the memory pressure colors. A page with no widgets left is skipped.
 

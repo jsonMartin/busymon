@@ -559,8 +559,7 @@ function paintPowerSplit(bitmap: Bitmap, frame: Frame, settings: WidgetSettings)
     const part = series[slot];
     if (wide) paintHeader(bitmap, tags[slot], value === null ? "—" : decimal(value, 0),
       value === null ? MISSING : level?.(value).ink ?? part.ink, left, width, part.ink);
-    const max = slot < names.length ? 60
-      : frame.powerScaleWatts ?? peakRate(frame, column, "power_split", 1, width);
+    const max = slot < names.length ? 60 : frame.powerScaleWatts;
     paintGraph(bitmap, frame, column, "power_split", max, 15, -1, 10, () => part, left, width);
   }
 }

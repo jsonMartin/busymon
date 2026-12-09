@@ -2,15 +2,16 @@ import { expect, test } from "bun:test";
 import type { XpmBitmapElement } from "@busy-app/busy-lib";
 import fixture from "./fixtures/synthetic-feed.json";
 import schema from "../src/appmeta/settings.json";
+import { DEMO_CATALOGUE, DEMO_COLS, demoBody } from "../src/demo";
 import { CATALOGUE, MAX_IDS, SampleWindow, pageMetricIds } from "../src/samples";
 import { LAYOUT_SLOTS, normalizeSettings } from "../src/settings";
 import type { Layout, Page, Widget } from "../src/settings";
 import { renderTiles } from "../src/tiles";
-import { project } from "./feed";
+import { catalogue, project, snapshot } from "./feed";
 
 const approved = {
   pressure: "b3b89000e89f8936d3f89b9a3feb232c062bfb01ed0786abac4c7f9d33f22682",
-  power_split: "9eb7101a290766d4884d067bbb1756e7fd36b2630b4d0597de25058710796a68",
+  power_split: "640eebc784fa1a2a14f587860f00a0527fd0d7bbd1536cdf887b591e323beef8",
 } as const;
 const approvedGraphs = {
   fans: "d866bf1421e1723e988040d249db342711d09daab02a969c5ed9602c3334b8be",
@@ -274,34 +275,104 @@ test("power split leaves P blank when the feed lacks system power", () => {
   const feed = { ...fixture.full, cols, cur, rows: [[last, ...cur]], power_scale: { source: "table", watts: 200 } };
   const catalogue = { ...fixture.catalogue, metrics: fixture.catalogue.metrics.filter(({ id }) => id !== "power.sys") };
   const frame = frameFor(full, catalogue, feed);
-  expect(frame.powerScaleWatts).toBeUndefined();
+  expect(frame.powerScaleWatts).toBe(150);
   const { rows } = readXpm(renderTiles(frame, full)[0]);
   expect(rows[2]).toEndWith("-----");
   expect(rows.slice(6).every((row) => row.slice(57) === ".".repeat(15))).toBe(true);
 });
 
-test("only P follows the companion scale or the peak of the visible history", () => {
+test("P scales to ten rows and saturates, with fixed component and standalone scales", () => {
   const { last } = fixture.full;
   const cols = ["power.cpu", "power.gpu", "power.ane", "power.sys"];
-  const cur = [60, 30, 12, 100];
+  const cur = [60, 30, 12, 240];
   const feed = { ...fixture.full, cols, cur, rows: [
-    [last - 15, 60, 30, 12, 900], [last - 1, 60, 30, 12, 150], [last, ...cur],
+    [last - 2, 60, 30, 12, 100], [last - 1, 60, 30, 12, 200], [last, ...cur],
   ] };
-  for (const [power_scale, height] of [
-    [undefined, 7], [null, 7], [[], 7], [385, 7],
-    [{ source: "other", watts: 200 }, 7], [{ watts: 200 }, 7], [{ source: "table" }, 7],
-    ...[0, -1, NaN, Infinity, "200"].map((watts) => [{ source: "table", watts }, 7] as const),
-    [{ source: "table", watts: 200 }, 5], [{ source: "peak_hold", watts: 250 }, 4],
+  for (const [power_scale, heights] of [
+    [undefined, [7, 10, 10]],
+    [{ source: "table", watts: 200 }, [5, 10, 10]],
+    [{ source: "estimate", watts: 300 }, [3, 7, 8]],
   ] as const) {
     const powerFeed = { ...feed, power_scale };
-    const page: Page = { layout: "full", slots: ["power_split"] };
-    const { rows } = readXpm(renderTiles(frameFor(page, fixture.catalogue, powerFeed), page)[0]);
-    const heights = [14, 33, 52, 71].map((x) => rows.slice(6).filter((row) => row[x] !== ".").length);
-    expect(heights).toEqual([10, 5, 2, height]);
+    for (const [layout, edges] of [
+      ["full", [14, 33, 52, 71]], ["split", [7, 16, 25, 34]],
+      ["three", [3, 9, 15, 21]], ["four", [2, 6, 10, 14]],
+    ] as const) {
+      const page: Page = { layout, slots: ["power_split"] };
+      const { rows } = readXpm(renderTiles(frameFor(page, fixture.catalogue, powerFeed), page)[0]);
+      const heightAt = (x: number) => rows.slice(6).filter((row) => row[x] !== ".").length;
+      const [cpu, gpu, ane, system] = edges;
+      expect([cpu, gpu, ane].map(heightAt)).toEqual([10, 5, 2]);
+      expect([system - 2, system - 1, system].map(heightAt)).toEqual(heights);
+    }
 
     const power: Page = { layout: "full", slots: ["power"] };
     const standalone = readXpm(renderTiles(frameFor(power, fixture.catalogue, powerFeed), power)[0]);
-    expect(standalone.rows.slice(6).filter((row) => row[71] !== ".")).toHaveLength(4);
+    expect(standalone.rows.slice(6).filter((row) => row[69] !== ".")).toHaveLength(4);
+  }
+});
+
+test("the first system power response selects a fixed scale for its epoch", () => {
+  const samples = new SampleWindow();
+  const system = ["power.sys"];
+  samples.configure(["cpu"]);
+  const metrics = catalogue(1, ["cpu", ...system]);
+  samples.acceptCatalogue(metrics);
+  const scale = (watts: number) => ({ source: "table", watts });
+  expect(samples.accept({ ...snapshot(1, 1, ["cpu"], [0.1], []), power_scale: scale(330) }, 0)).toBe(true);
+  samples.configure(system);
+  expect(samples.accept({ ...snapshot(1, 1, system, [40], []), power_scale: scale(100) }, 0)).toBe(true);
+  expect(samples.frame(0).powerScaleWatts).toBe(100);
+
+  expect(samples.accept({ ...snapshot(1, 2, system, [500], []), power_scale: scale(385) }, 1000)).toBe(true);
+  expect(samples.frame(1000).powerScaleWatts).toBe(100);
+  samples.acceptCatalogue({ ...metrics, metrics: [...metrics.metrics].reverse() });
+  samples.configure(["cpu"]);
+  samples.accept(snapshot(1, 2, ["cpu"], [0.2], []), 1000);
+  samples.configure([...system, "cpu"]);
+  const newProjection = snapshot(1, 2, [...system, "cpu"], [50, 0.2], []);
+  expect(samples.accept({ ...newProjection, power_scale: scale(385) }, 1000)).toBe(true);
+  expect(samples.frame(1000).powerScaleWatts).toBe(100);
+
+  const nextEpoch = { ...newProjection, epoch: 2, power_scale: scale(385) };
+  expect(samples.accept(nextEpoch, 2000)).toBe(false);
+  samples.acceptCatalogue({ ...metrics, epoch: 2 });
+  expect(samples.accept(nextEpoch, 2000)).toBe(true);
+  expect(samples.frame(2000).powerScaleWatts).toBe(385);
+});
+
+test("legacy and invalid ceilings select 150 W for the rest of the epoch", () => {
+  const cols = ["power.sys"];
+  for (const [power_scale, expected] of [
+    [undefined, 150], [null, 150], [[], 150], [385, 150],
+    [{ source: "peak_hold", watts: 200 }, 150], [{ source: "other", watts: 200 }, 150],
+    [{ watts: 200 }, 150], [{ source: "table" }, 150],
+    ...[0, -1, 19, 501, NaN, Infinity, "200"].map((watts) => [{ source: "table", watts }, 150] as const),
+    [{ source: "estimate", watts: 20 }, 20], [{ source: "table", watts: 500 }, 500],
+  ] as const) {
+    const samples = new SampleWindow();
+    samples.configure(cols);
+    samples.acceptCatalogue(catalogue(1, cols));
+    expect(samples.accept({ ...snapshot(1, 1, cols, [40], []), power_scale }, 0)).toBe(true);
+    expect(samples.frame(0).powerScaleWatts).toBe(expected);
+    const updated = { ...snapshot(1, 2, cols, [300], []), power_scale: { source: "table", watts: 385 } };
+    expect(samples.accept(updated, 1000)).toBe(true);
+    expect(samples.frame(1000).powerScaleWatts).toBe(expected);
+  }
+});
+
+test("DEMO uses the fixed compatibility ceiling as simulated power changes", () => {
+  const samples = new SampleWindow();
+  samples.configure(DEMO_COLS);
+  samples.acceptCatalogue(DEMO_CATALOGUE);
+  const page: Page = { layout: "full", slots: ["power_split"] };
+  for (const n of [25, 40]) {
+    expect(samples.accept(demoBody(n), n * 1000)).toBe(true);
+    const frame = samples.frame(n * 1000);
+    expect(frame.powerScaleWatts).toBe(150);
+    const watts = frame.current![frame.columns.get("power.sys")!]!;
+    const { rows } = readXpm(renderTiles(frame, page, undefined, { demo: true })[0]);
+    expect(rows.slice(6).filter((row) => row[71] !== ".")).toHaveLength(Math.max(1, Math.round(watts / 15)));
   }
 });
 
