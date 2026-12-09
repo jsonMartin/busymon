@@ -1,4 +1,4 @@
-import { WIDGETS } from "./settings";
+import { RAM_PRESSURE_HISTORY, WIDGETS } from "./settings";
 import type { Page, RamSource, Widget } from "./settings";
 
 export const POLL_MS = 1000;
@@ -9,6 +9,7 @@ export const STALE_MS = 3000;
 export const MAX_IDS = 48;
 export const HISTORY_SIZE = 72;
 export const MEMORY_PRESSURE_LEVEL = "mem.pressure.level";
+export const MEMORY_SWAP_USED = "mem.swap.used";
 export const CATALOGUE = "http://10.0.4.21:47210/v2/metrics";
 const SAMPLES = "http://10.0.4.21:47210/v2/samples";
 const ID = /^[a-z0-9_-]+(?:\.[a-z0-9_-]+){0,2}$/;
@@ -44,6 +45,7 @@ export function pageMetricIds(
   pages: readonly Page[], metrics: ReadonlyMap<string, Metric> = EMPTY_METRICS, ramSource?: RamSource,
 ): string[] {
   const slots = new Set(pages.flatMap((page) => page.slots));
+  if (slots.has(RAM_PRESSURE_HISTORY)) slots.add("ram");
   if (ramSource === "alternate" && slots.has("ram")) slots.add("pressure");
   const ids: string[] = [];
   for (const widget of WIDGETS) {
@@ -60,6 +62,9 @@ export function pageMetricIds(
     ids.push(...(compact ? fans : fans.slice(0, 2)));
   }
   if (slots.has("cores")) ids.push(...familyMetricIds(metrics, "cores"));
+  if (metrics.has(MEMORY_SWAP_USED) && pages.some((page) => page.layout !== "grid" && page.slots.includes(RAM_PRESSURE_HISTORY))) {
+    ids.push(MEMORY_SWAP_USED);
+  }
   return [...new Set(ids)].slice(0, MAX_IDS);
 }
 

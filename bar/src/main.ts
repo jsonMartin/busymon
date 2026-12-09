@@ -2,7 +2,7 @@ import { device } from "@shared/device";
 import manifest from "./appmeta/manifest.json";
 import { DEMO_CATALOGUE, DEMO_COLS, demoBody } from "./demo";
 import { CATALOGUE, HISTORY_SIZE, LATE_MS, POLL_MS, SampleWindow } from "./samples";
-import { normalizeSettings, rotationPages, SETTINGS_REFRESH_MS, SETTINGS_VERSION } from "./settings";
+import { normalizeSettings, RAM_PRESSURE_HISTORY, rotationPages, SETTINGS_REFRESH_MS, SETTINGS_VERSION } from "./settings";
 import type { ConfiguredPage, Layout, Settings } from "./settings";
 import { renderMessage, renderTiles, TILE_IDS } from "./tiles";
 
@@ -385,7 +385,8 @@ function main(): void {
     const now = clock();
     const rotated = rotate(now);
     const pressure = settings?.widgets.ram.source === "alternate" && Math.floor((now - ramAlternateAt) / RAM_READING_MS) % 2 === 1;
-    const ramChanged = pressure !== alternateRamPressure && pages[pageIndex]?.slots.includes("ram");
+    const ramChanged = pressure !== alternateRamPressure &&
+      pages[pageIndex]?.slots.some((slot) => slot === "ram" || slot === RAM_PRESSURE_HISTORY);
     alternateRamPressure = pressure;
     const toastEnded = toastAt !== undefined && now - toastAt >= TOAST_MS;
     if (toastEnded) {
