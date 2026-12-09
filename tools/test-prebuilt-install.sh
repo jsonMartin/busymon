@@ -119,6 +119,44 @@ cmp -s "$binary" "$test_dir/assets/busymon-companion"
 /usr/bin/plutil -lint "$plist"
 printf '%s\n' 'PASS: matching signer, signed version and notarization accepted by the fixture verifier.'
 
+# Exercise a real rmdir failure after both successful and failed activation.
+mkdir "$test_dir/cleanup-stubs"
+cat > "$test_dir/cleanup-stubs/rmdir" <<'STUB'
+#!/bin/bash
+if [[ "${2:-}" == "$BUSYMON_FIXTURE_DIR/user-dir/"*.lock ]]; then
+  : > "$2/fixture-entry"
+fi
+exec /bin/rmdir "$@"
+STUB
+cat > "$test_dir/cleanup-stubs/mv" <<'STUB'
+#!/bin/bash
+if [[ "$BUSYMON_FIXTURE_ACTIVATION_EXIT" -ne 0 && "${3:-}" == */bin/busymon-companion.install.* ]]; then
+  exit "$BUSYMON_FIXTURE_ACTIVATION_EXIT"
+fi
+exec /bin/mv "$@"
+STUB
+chmod +x "$test_dir/cleanup-stubs/"*
+
+for activation_exit in 0 42; do
+  status=0
+  PATH="$test_dir/cleanup-stubs:$PATH" BUSYMON_FIXTURE_ACTIVATION_EXIT="$activation_exit" \
+    "${staged[@]}" > "$test_dir/cleanup.out" 2> "$test_dir/cleanup.err" || status=$?
+  expected_status="$activation_exit"
+  if [[ "$expected_status" -eq 0 ]]; then expected_status=1; fi
+  if [[ "$status" -ne "$expected_status" ]]; then
+    printf 'Expected lock cleanup case to exit %s; got %s.\n' "$expected_status" "$status" >&2
+    cat "$test_dir/cleanup.err" >&2
+    exit 1
+  fi
+  grep -F "Could not remove the BusyMon install lock: $lock" "$test_dir/cleanup.err"
+  grep -F 'empty the lock directory' "$test_dir/cleanup.err"
+  grep -F "  rmdir  --  $lock" "$test_dir/cleanup.err"
+  [[ -f "$lock/fixture-entry" ]]
+  unlink "$lock/fixture-entry"
+  rmdir -- "$lock"
+  printf 'PASS: lock cleanup failure after activation exit %s returns %s.\n' "$activation_exit" "$status"
+done
+
 printf '%s\n' 'Previous companion bytes' > "$binary"
 expected="$(/usr/bin/shasum -a 256 "$binary" "$plist")"
 BUSYMON_FIXTURE_TEAM="$(printf 'TESTTEAM%02d' 43)" \

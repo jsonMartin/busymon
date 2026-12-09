@@ -308,14 +308,19 @@ EOF
     fi
     if [[ "$failed" == no ]]; then
       for path in "$previous_binary" "$previous_plist"; do
-        if [[ -n "$path" && -e "$path" ]]; then unlink "$path"; fi
+        if [[ -n "$path" && -e "$path" ]]; then unlink "$path" || failed=yes; fi
       done
     fi
     for path in "$staged" "$download_dir"/*; do
-      if [[ -n "$path" && -e "$path" ]]; then unlink "$path"; fi
+      if [[ -n "$path" && -e "$path" ]]; then unlink "$path" || failed=yes; fi
     done
-    rmdir -- "$download_dir"
-    if [[ -n "$lock" ]]; then rmdir -- "$lock"; fi
+    rmdir -- "$download_dir" || failed=yes
+    if [[ -n "$lock" ]] && ! rmdir -- "$lock"; then
+      printf 'Could not remove the BusyMon install lock: %s\n' "$lock" >&2
+      printf '%s\n' 'If no BusyMon install or uninstall is running, inspect and empty the lock directory, then remove it with:' >&2
+      show rmdir -- "$lock" >&2
+      failed=yes
+    fi
     [[ "$failed" == no ]]
   }
 
@@ -337,7 +342,7 @@ EOF
     [[ "$major" =~ ^[0-9]+$ && "$major" -ge 15 ]] || fail "$tag: prebuilt installation requires macOS 15 or newer."
     staged='' previous_binary='' previous_plist='' previous_program='' changed=no was_loaded=no lock=''
     download_dir="$(mktemp -d "${TMPDIR:-/tmp}/busymon-prebuilt.XXXXXX")"
-    trap 'cleanup_prebuilt "$?" || exit 1' EXIT
+    trap 'status=$?; if ! cleanup_prebuilt "$status" && [[ "$status" -eq 0 ]]; then status=1; fi; exit "$status"' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
     verify_release "$tag"

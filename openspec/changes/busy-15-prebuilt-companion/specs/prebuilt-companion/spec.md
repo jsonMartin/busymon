@@ -111,7 +111,7 @@ Installation SHALL preserve the per-user prefix and LaunchAgent lifecycle and pr
 #### Scenario: Activate verified bytes with rollback
 
 - **WHEN** a verified prebuilt candidate is ready to install
-- **THEN** Finish verification before stopping the LaunchAgent or writing live files. Stage beside `<prefix>/bin/busymon-companion` and atomically rename. Serialize install and uninstall with a per-user LaunchAgent lock independent of `TMPDIR`. On contention, explain when and how to remove a leftover empty lock. After `bootstrap`, require the installed executable and same running PID at three consecutive observations one second apart, with at most five attempts. Restore the prior binary, plist and loaded state on failure, and clean up temporary files.
+- **THEN** Finish verification before stopping the LaunchAgent or writing live files. Stage beside `<prefix>/bin/busymon-companion` and atomically rename. Serialize install and uninstall with a per-user LaunchAgent lock independent of `TMPDIR`. On contention, explain when and how to remove a leftover empty lock. After `bootstrap`, require the installed executable and same running PID at three consecutive observations one second apart, with at most five attempts. Restore the prior binary, plist and loaded state on failure, and clean up temporary files. Cleanup failure returns nonzero without replacing an earlier nonzero exit status. A lock removal failure reports the lock path and safe removal steps.
 
 #### Scenario: Preserve per-user lifecycle
 
