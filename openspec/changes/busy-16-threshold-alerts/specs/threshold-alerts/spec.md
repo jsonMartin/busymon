@@ -85,12 +85,17 @@ BusyMon SHALL evaluate validated `step=1` current (`cur`) samples from the conne
 #### Scenario: Advance or rearm the evaluator
 
 - **WHEN** the Bar receives a current sample or the feed is interrupted
-- **THEN** A new consecutive current cursor in the same epoch advances the rule. During an armed high excursion, an advance of two cursors also preserves sustain if the same validated reply contains exactly the intervening cursor's history row with a valid high value, the two surrounding current values are fresh and high, and no stale interval occurred. History alone cannot start or confirm an alert. Ignore duplicates without extending freshness. A larger jump, a missing, clear or invalid intervening row, stale data, catalogue epoch change, companion restart or DEMO disarms the rule until a fresh current clear. A historical clear alone cannot rearm it. Existing cooldown continues through interruptions.
+- **THEN** A new consecutive current cursor in the same epoch advances the rule. During an armed high excursion, an advance of two cursors also preserves sustain if the same validated reply contains exactly the intervening cursor's history row with a valid high value, the two surrounding current values are fresh and high, and no stale interval occurred. History alone cannot start or confirm an alert. Ignore duplicates without extending freshness. Any two-cursor advance outside that exception disarms the rule until a fresh current clear before another crossing can qualify. A larger jump, stale data, invalid or missing current data, catalogue epoch change, companion restart or DEMO also disarms the rule. A historical clear alone cannot rearm it. Existing cooldown continues through interruptions.
 
 #### Scenario: One missed poll with complete high history
 
 - **WHEN** the controlled timeline starts high at second 4, misses the poll at second 5, and the fresh same-epoch reply at second 6 includes the high row for cursor 5 alongside high current cursor 6
 - **THEN** preserve the first high at second 4, stay silent through second 7 and emit one cue at second 8 if the other timing checks pass.
+
+#### Scenario: Missed crossing during cooldown
+
+- **WHEN** the last current reading is clear, the missed cursor is high during cooldown, and the next fresh current is high after cooldown expires
+- **THEN** disarm the rule and suppress the crossing even if history contains the missed high. Further high readings cannot qualify. Require a fresh current clear before a subsequent crossing can qualify.
 
 #### Scenario: Critical pressure input
 
