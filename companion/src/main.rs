@@ -18,11 +18,14 @@ use core_foundation::base::{CFAllocatorRef, CFType, CFTypeRef, TCFType, kCFAlloc
 use core_foundation::dictionary::CFDictionary;
 use core_foundation::number::CFNumber;
 use core_foundation::string::{CFString, CFStringRef};
-use macmon::sources::IOServiceIterator;
+use macmon::sources::{IOServiceIterator, SMC};
 
 use history::{EPOCH_MASK, History, sample_time};
 use metrics::{MacReading, Observation};
-use native::{CpuTicks, SsdCounters, cpu_ticks, cpu_usage, cpu_usage_per_core, mac_identity};
+use native::{
+    CpuTicks, SsdCounters, cpu_ticks, cpu_usage, cpu_usage_per_core, has_installed_battery,
+    mac_identity, raw_system_power,
+};
 use power_scale::PowerScale;
 use synthetic::Synthetic;
 
@@ -75,6 +78,8 @@ trait SampleSource {
 
 struct Macmon {
     sampler: macmon::Sampler,
+    smc: Option<SMC>,
+    has_battery: bool,
     last_start: Instant,
     cpu_ticks: Option<CpuTicks>,
     ssd: Option<SsdCounters>,
@@ -85,6 +90,8 @@ impl Macmon {
         let sampler = macmon::Sampler::new()?;
         Ok(Self {
             sampler,
+            smc: SMC::new().ok(),
+            has_battery: has_installed_battery(),
             last_start: Instant::now(),
             cpu_ticks: cpu_ticks(),
             ssd: SsdCounters::read(),
@@ -104,6 +111,11 @@ impl SampleSource for Macmon {
         // utilization window, so the GPU read must come first to cover the whole second.
         let gpu = gpu_utilization();
         let metrics = self.sampler.get_metrics_now()?;
+        // macmon can replace a zero system sensor reading with chip power.
+        let power_sys = self
+            .smc
+            .as_mut()
+            .and_then(|smc| raw_system_power(self.has_battery, |key| smc.read_float_val(key).ok()));
 
         let previous_ticks = std::mem::replace(&mut self.cpu_ticks, cpu_ticks());
         let ticks = previous_ticks.as_ref().zip(self.cpu_ticks.as_ref());
@@ -125,16 +137,13 @@ impl SampleSource for Macmon {
             cores,
             gpu,
             ssd,
-            ..macmon_reading(metrics)
+            ..macmon_reading(metrics, power_sys)
         }
         .observations())
     }
 }
 
-fn macmon_reading(metrics: macmon::Metrics) -> MacReading {
-    // macmon reports zero for an unavailable SMC system total or DRAM estimate.
-    let available_power =
-        |watts: f32| (watts.is_finite() && watts > 0.0).then_some(f64::from(watts));
+fn macmon_reading(metrics: macmon::Metrics, power_sys: Option<f64>) -> MacReading {
     MacReading {
         ram_used: Some(metrics.memory.ram_usage as f64),
         ram_total: Some(metrics.memory.ram_total as f64),
@@ -152,12 +161,13 @@ fn macmon_reading(metrics: macmon::Metrics) -> MacReading {
         disk: [metrics.disk_read, metrics.disk_write].map(|rate| rate.map(|n| n as f64)),
         cpu_temp: metrics.temp.cpu_temp_avg.map(f64::from),
         gpu_temp: metrics.temp.gpu_temp_avg.map(f64::from),
-        power_sys: available_power(metrics.sys_power),
+        power_sys,
         power_chip: Some(f64::from(metrics.chip_power)),
         power_cpu: Some(f64::from(metrics.cpu_power)),
         power_gpu: Some(f64::from(metrics.gpu_power)),
         power_ane: Some(f64::from(metrics.ane_power)),
-        power_dram: available_power(metrics.ram_power),
+        power_dram: (metrics.ram_power.is_finite() && metrics.ram_power > 0.0)
+            .then_some(f64::from(metrics.ram_power)),
         rx: metrics.net_in.map(|rate| rate as f64),
         tx: metrics.net_out.map(|rate| rate as f64),
         fans: metrics.fans,
@@ -245,7 +255,7 @@ mod tests {
             let mut metrics = macmon::Metrics::default();
             metrics.memory.pressure_level = level;
             let at = Duration::from_secs(tick as u64);
-            history.push(at, macmon_reading(metrics).observations());
+            history.push(at, macmon_reading(metrics, None).observations());
             if tick < 2 {
                 let snapshot =
                     serde_json::to_value(history.snapshot(history::Step::Second, 0, &ids, at))
@@ -292,6 +302,8 @@ mod tests {
             disk_read: Some(0),
             disk_write: Some(10),
             net_in: Some(0),
+            sys_power: 21.0,
+            chip_power: 21.0,
             fans: vec![macmon::FanMetric {
                 name: "fan1".into(),
                 rpm: 0,
@@ -302,7 +314,7 @@ mod tests {
         metrics.memory.pressure_percent = Some(26);
         let readings = MacReading {
             ssd: [Some(1.0), Some(2.0)],
-            ..macmon_reading(metrics)
+            ..macmon_reading(metrics, None)
         };
         let mut history = History::new(0);
         history.push(Duration::ZERO, readings.observations());
@@ -325,36 +337,42 @@ mod tests {
                 .unwrap();
         assert_eq!(
             snapshot["cur"],
-            json!([1.0, 2.0, 0.0, 10.0, 0.0, 0.26, 0.0, 0.0, 0.0])
+            json!([1.0, 2.0, 0.0, 10.0, 0.0, 0.26, 21.0, 0.0, 0.0])
         );
         assert_eq!(
             snapshot["missing"],
             json!(["fan.0", "power.sys", "power.dram"])
         );
 
-        let metrics = macmon::Metrics {
-            sys_power: 12.5,
-            ram_power: 1.25,
-            ..macmon::Metrics::default()
-        };
-        history.push(
-            Duration::from_secs(1),
-            macmon_reading(metrics).observations(),
-        );
-        history.push(
-            Duration::from_secs(2),
-            macmon_reading(macmon::Metrics::default()).observations(),
-        );
+        for (tick, raw_watts, ram_power) in
+            [(1, Some(12.5), 1.25), (2, Some(21.0), 0.0), (3, None, 0.0)]
+        {
+            let metrics = macmon::Metrics {
+                sys_power: 21.0,
+                chip_power: 21.0,
+                ram_power,
+                ..macmon::Metrics::default()
+            };
+            history.push(
+                Duration::from_secs(tick),
+                macmon_reading(metrics, raw_watts).observations(),
+            );
+        }
         let snapshot = serde_json::to_value(history.snapshot(
             history::Step::Second,
             0,
             &["power.sys", "power.dram"],
-            Duration::from_secs(2),
+            Duration::from_secs(3),
         ))
         .unwrap();
         assert_eq!(
             snapshot["rows"],
-            json!([[1, null, null], [2, 12.5, 1.25], [3, null, null]])
+            json!([
+                [1, null, null],
+                [2, 12.5, 1.25],
+                [3, 21.0, null],
+                [4, null, null]
+            ])
         );
     }
 

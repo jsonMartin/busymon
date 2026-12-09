@@ -21,8 +21,11 @@ fn documented_watts(brand: &str, model: &str) -> Option<f64> {
         ("Apple M2 Ultra", "Mac14,14") => 295.0,
         ("Apple M1 Max", "Mac13,1") => 115.0,
         ("Apple M1 Ultra", "Mac13,2") => 215.0,
-        // iMac: https://support.apple.com/en-us/109513 and https://support.apple.com/en-la/108054.
-        ("Apple M6", "Mac18,2") => 85.0,
+        // iMac power: https://support.apple.com/en-us/109513
+        // Model IDs: https://support.apple.com/en-gb/108054
+        // The shared Mac18,2 in https://support.apple.com/en-la/108054 uses the higher figure.
+        ("Apple M6", "Mac18,3") => 70.0,
+        ("Apple M6", "Mac18,4" | "Mac18,2") => 85.0,
         ("Apple M4", "Mac16,2") => 100.0,
         ("Apple M4", "Mac16,3") => 105.0,
         ("Apple M3", "Mac15,4") => 70.0,
@@ -118,6 +121,8 @@ mod tests {
         assert_eq!(documented_watts("Apple M4", "Mac16,2"), Some(100.0));
         assert_eq!(documented_watts("Apple M4", "Mac16,3"), Some(105.0));
         assert_eq!(documented_watts("Apple M6", "Mac18,2"), Some(85.0));
+        assert_eq!(documented_watts("Apple M6", "Mac18,3"), Some(70.0));
+        assert_eq!(documented_watts("Apple M6", "Mac18,4"), Some(85.0));
         assert_eq!(documented_watts("Apple M2 Ultra", "Mac14,8"), Some(330.0));
         assert_eq!(documented_watts("Apple M4", "Mac16,12"), None);
         assert_eq!(documented_watts("Apple M5", "Mac17,15"), None);

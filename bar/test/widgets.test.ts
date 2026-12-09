@@ -238,7 +238,7 @@ test("compact power split labels the leading part and spans the tile with four e
 
 test("power split keeps each series color when saved modes change the readings", () => {
   const cols = ["power.cpu", "power.gpu", "power.ane", "power.sys"];
-  const cur = [60, 30, 12, 0];
+  const cur = [60, 30, 12, 1];
   const feed = { ...fixture.full, cols, cur, rows: [[fixture.full.last, ...cur]] };
   const series = ["#C77DFF", "#5AC8FA", "#3DDC84", "#FFB000"];
   expect(schema.fields.power_split.fields.mode.options.map(({ value }) => value)).toEqual(["per_part", "fixed", "thresholds"]);
@@ -279,6 +279,32 @@ test("power split leaves P blank when the feed lacks system power", () => {
   const { rows } = readXpm(renderTiles(frame, full)[0]);
   expect(rows[2]).toEndWith("-----");
   expect(rows.slice(6).every((row) => row.slice(57) === ".".repeat(15))).toBe(true);
+});
+
+test("legacy zero system power leaves P blank and keeps its positive neighbors", () => {
+  const page: Page = { layout: "full", slots: ["power_split"] };
+  const { last } = fixture.full;
+  const cols = ["power.cpu", "power.gpu", "power.ane", "power.sys", "power.chip"];
+  const cur = [0, 30, 12, 0, 135];
+  const feed = {
+    ...fixture.full, cols, cur, rows: [
+      [last - 3, 0, 30, 12, 45, 135],
+      [last - 2, ...cur],
+      [last - 1, 0, 30, 12, 90, 135],
+      [last, ...cur],
+    ],
+  };
+  const samples = new SampleWindow();
+  samples.configure(cols);
+  samples.acceptCatalogue(fixture.catalogue);
+  expect(samples.accept(feed, 0)).toBe(true);
+  const frame = samples.frame(0);
+  expect(frame.current).toEqual([0, 30, 12, null, 135]);
+  const { rows } = readXpm(renderTiles(frame, page)[0]);
+  expect(rows[2]).toEndWith("-----");
+  const heightAt = (x: number) => rows.slice(6).filter((row) => row[x] !== ".").length;
+  expect([68, 69, 70, 71].map(heightAt)).toEqual([3, 0, 6, 0]);
+  expect(heightAt(14)).toBe(1);
 });
 
 test("P scales to ten rows and saturates, with fixed component and standalone scales", () => {

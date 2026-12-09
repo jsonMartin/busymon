@@ -118,7 +118,7 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i]);
 }
 
-function reading(columns: unknown, offset: 0 | 1, descriptors: (Metric | undefined)[]): Reading {
+function reading(columns: unknown, offset: 0 | 1, descriptors: (Metric | undefined)[], systemPower: number): Reading {
   if (!Array.isArray(columns) || columns.length !== descriptors.length + offset) {
     throw new Error("Invalid sample columns");
   }
@@ -133,6 +133,12 @@ function reading(columns: unknown, offset: 0 | 1, descriptors: (Metric | undefin
         (nonnegative && value < 0) || (ratio && value > 1)) {
       throw new Error("Invalid metric value");
     }
+  }
+  // Older companions can send zero for an unavailable system power sensor.
+  if (systemPower >= 0 && columns[systemPower + offset] === 0) {
+    const normalized = columns.slice();
+    normalized[systemPower + offset] = null;
+    return normalized;
   }
   return columns;
 }
@@ -249,25 +255,27 @@ export class SampleWindow {
     const age = data.age === null ? null : cursor(data.age);
     if (last < this.last) throw new Error("Sample cursor moved backwards");
     const descriptors = cols.map((id) => this.catalogue?.metrics.get(id));
-    const current = reading(data.cur, 0, descriptors);
+    const systemPower = cols.indexOf("power.sys");
+    const current = reading(data.cur, 0, descriptors, systemPower);
     let previous = Math.max(this.last, last - HISTORY_SIZE);
-    for (const entry of rows) {
-      const row = reading(entry, 1, descriptors);
+    const acceptedRows = Array.from(rows, (entry) => {
+      const row = reading(entry, 1, descriptors, systemPower);
       const position = cursor(row[0]);
       if (position <= previous || position > last) throw new Error("Invalid sample row position");
       previous = position;
-    }
+      return row as HistoryRow;
+    });
 
     for (let i = Math.max(this.last + 1, last - HISTORY_SIZE + 1); i <= last; i++) {
       this.rows[i % HISTORY_SIZE] = undefined;
     }
     // Retain the validated rows so the Bar stores one copy of the history.
-    for (const row of rows as HistoryRow[]) this.rows[row[0] % HISTORY_SIZE] = row;
+    for (const row of acceptedRows) this.rows[row[0] % HISTORY_SIZE] = row;
     if (!this.cols) this.columns = new Map(cols.map((id, index) => [id, index]));
     this.cols = cols;
     this.last = last;
     this.current = current;
-    if (!this.powerScale && age !== null && known.has("power.sys")) {
+    if (!this.powerScale && age !== null && systemPower >= 0) {
       this.powerScale = {
         epoch: this.catalogue.epoch,
         watts: powerScaleWatts(data.power_scale) ?? DEFAULT_POWER_SCALE_WATTS,
