@@ -583,6 +583,17 @@ test("DEMO samples fill and advance a named history window", () => {
   );
 });
 
+test("DEMO system power exceeds the sum of its components in current and historical readings", () => {
+  const { cols, cur, rows } = demoBody(86);
+  const total = cols.indexOf("power.sys");
+  const parts = ["power.cpu", "power.gpu", "power.ane", "power.dram"].map((id) => cols.indexOf(id));
+  const [, ...latest] = rows[rows.length - 1];
+  for (const values of [cur, latest]) {
+    const sum = parts.reduce((sum, index) => sum + values[index], 0);
+    expect(values[total]).toBeGreaterThan(sum);
+  }
+});
+
 test("the embedded manifest fields follow catalog format", () => {
   const version = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
   expect(manifest.id).toMatch(/^[a-z0-9_-]+(\.[a-z0-9_-]+){2,}$/);
