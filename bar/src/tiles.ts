@@ -538,11 +538,11 @@ function paintPowerSplit(bitmap: Bitmap, frame: Frame, settings: WidgetSettings)
   const readings = columns.map((column) => sampleAt(frame, frame.current, column, 0, "power_split"));
   const series = powerSplitSeries(bitmap.colors);
   const level = settings.mode === "per_part" ? undefined : tileColors(bitmap.colors, "power_split", settings, false).first;
-  const tags = "CGAD";
-  const names = ["CPU", "GPU", "ANE", "DRAM"];
+  const tags = "CGAP";
+  const names = ["CPU", "GPU", "ANE"];
   const wide = bitmap.width === FRONT_WIDTH;
   if (!wide) {
-    const peak = readings.reduce<number>((best, value, index) =>
+    const peak = readings.slice(0, names.length).reduce<number>((best, value, index) =>
       value !== null && (best < 0 || value > readings[best]!) ? index : best, -1);
     const value = readings[peak] ?? null;
     const label = value === null ? "W" : bitmap.width === 35 ? names[peak] : tags[peak];
@@ -559,7 +559,8 @@ function paintPowerSplit(bitmap: Bitmap, frame: Frame, settings: WidgetSettings)
     const part = series[slot];
     if (wide) paintHeader(bitmap, tags[slot], value === null ? "—" : decimal(value, 0),
       value === null ? MISSING : level?.(value).ink ?? part.ink, left, width, part.ink);
-    paintGraph(bitmap, frame, column, "power_split", 60, 15, -1, 10, () => part, left, width);
+    const max = slot < names.length ? 60 : frame.powerScaleWatts;
+    paintGraph(bitmap, frame, column, "power_split", max, 15, -1, 10, () => part, left, width);
   }
 }
 

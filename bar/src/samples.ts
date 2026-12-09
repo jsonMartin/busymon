@@ -12,6 +12,9 @@ export const MEMORY_PRESSURE_LEVEL = "mem.pressure.level";
 export const CATALOGUE = "http://10.0.4.21:47210/v2/metrics";
 const SAMPLES = "http://10.0.4.21:47210/v2/samples";
 const ID = /^[a-z0-9_-]+(?:\.[a-z0-9_-]+){0,2}$/;
+const DEFAULT_POWER_SCALE_WATTS = 150;
+const MIN_POWER_SCALE_WATTS = 20;
+const MAX_POWER_SCALE_WATTS = 500;
 
 type Candidate = { ids: readonly string[]; label?: string };
 type MetricFamily = "fans" | "cores";
@@ -24,7 +27,7 @@ const WIDGET_METRICS: Record<Exclude<Widget, MetricFamily>, readonly Candidate[]
   temp: [{ ids: ["temp.cpu", "temp.gpu"] }],
   net: [{ ids: ["net.tx", "net.rx"] }],
   pressure: [{ ids: ["mem.pressure"] }],
-  power_split: [{ ids: ["power.cpu", "power.gpu", "power.ane", "power.dram"] }],
+  power_split: [{ ids: ["power.cpu", "power.gpu", "power.ane", "power.sys"] }],
 };
 
 export function familyMetricIds(metrics: ReadonlyMap<string, Metric>, widget: MetricFamily): string[] {
@@ -74,6 +77,7 @@ export type Frame = {
   columns: ReadonlyMap<string, number>;
   metrics: ReadonlyMap<string, Metric>;
   ramTotal: number | undefined;
+  powerScaleWatts: number;
 };
 
 export function widgetSource(frame: Frame, widget: keyof typeof WIDGET_METRICS): Candidate | undefined {
@@ -98,6 +102,14 @@ function cursor(value: unknown): number {
   throw new Error("Invalid sample cursor, epoch or age");
 }
 
+function powerScaleWatts(value: unknown): number | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const { source, watts } = value as Record<string, unknown>;
+  if ((source === "table" || source === "estimate") &&
+      typeof watts === "number" && watts >= MIN_POWER_SCALE_WATTS && watts <= MAX_POWER_SCALE_WATTS) return watts;
+  return undefined;
+}
+
 function metricId(value: unknown): value is string {
   return typeof value === "string" && value.length <= 32 && ID.test(value);
 }
@@ -106,7 +118,7 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i]);
 }
 
-function reading(columns: unknown, offset: 0 | 1, descriptors: (Metric | undefined)[]): Reading {
+function reading(columns: unknown, offset: 0 | 1, descriptors: (Metric | undefined)[], systemPower: number): Reading {
   if (!Array.isArray(columns) || columns.length !== descriptors.length + offset) {
     throw new Error("Invalid sample columns");
   }
@@ -122,6 +134,12 @@ function reading(columns: unknown, offset: 0 | 1, descriptors: (Metric | undefin
       throw new Error("Invalid metric value");
     }
   }
+  // Older companions can send zero for an unavailable system power sensor.
+  if (systemPower >= 0 && columns[systemPower + offset] === 0) {
+    const normalized = columns.slice();
+    normalized[systemPower + offset] = null;
+    return normalized;
+  }
   return columns;
 }
 
@@ -133,6 +151,7 @@ export class SampleWindow {
   // Outlives projection resets so a delayed copy of an already-seen sample cannot look newer.
   private seen: { epoch: number; last: number; at: number } | undefined;
   private current: Reading | undefined;
+  private powerScale: { epoch: number; watts: number } | undefined;
   private cols: string[] | undefined;
   private columns = new Map<string, number>();
   private rows = new Array<HistoryRow | undefined>(HISTORY_SIZE);
@@ -199,6 +218,7 @@ export class SampleWindow {
       });
     }
     if (this.catalogue?.epoch !== epoch) this.reset();
+    if (this.powerScale?.epoch !== epoch) this.powerScale = undefined;
     this.catalogue = { epoch, metrics };
   }
 
@@ -235,24 +255,32 @@ export class SampleWindow {
     const age = data.age === null ? null : cursor(data.age);
     if (last < this.last) throw new Error("Sample cursor moved backwards");
     const descriptors = cols.map((id) => this.catalogue?.metrics.get(id));
-    const current = reading(data.cur, 0, descriptors);
+    const systemPower = cols.indexOf("power.sys");
+    const current = reading(data.cur, 0, descriptors, systemPower);
     let previous = Math.max(this.last, last - HISTORY_SIZE);
-    for (const entry of rows) {
-      const row = reading(entry, 1, descriptors);
+    const acceptedRows = Array.from(rows, (entry) => {
+      const row = reading(entry, 1, descriptors, systemPower);
       const position = cursor(row[0]);
       if (position <= previous || position > last) throw new Error("Invalid sample row position");
       previous = position;
-    }
+      return row as HistoryRow;
+    });
 
     for (let i = Math.max(this.last + 1, last - HISTORY_SIZE + 1); i <= last; i++) {
       this.rows[i % HISTORY_SIZE] = undefined;
     }
     // Retain the validated rows so the Bar stores one copy of the history.
-    for (const row of rows as HistoryRow[]) this.rows[row[0] % HISTORY_SIZE] = row;
+    for (const row of acceptedRows) this.rows[row[0] % HISTORY_SIZE] = row;
     if (!this.cols) this.columns = new Map(cols.map((id, index) => [id, index]));
     this.cols = cols;
     this.last = last;
     this.current = current;
+    if (!this.powerScale && age !== null && systemPower >= 0) {
+      this.powerScale = {
+        epoch: this.catalogue.epoch,
+        watts: powerScaleWatts(data.power_scale) ?? DEFAULT_POWER_SCALE_WATTS,
+      };
+    }
     // The companion measures age as it answers, so arrival minus age ignores request latency. A delayed
     // repeat of the same sample estimates the same moment later, so it cannot make that sample look newer.
     const estimate = age === null ? undefined : arrivedAt - age;
@@ -292,6 +320,7 @@ export class SampleWindow {
       columns: this.columns,
       metrics: this.metrics,
       ramTotal: this.catalogue?.metrics.get("mem.used")?.max,
+      powerScaleWatts: this.powerScale?.watts ?? DEFAULT_POWER_SCALE_WATTS,
     };
   }
 }

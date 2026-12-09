@@ -6,6 +6,7 @@ use serde::Serialize;
 use serde::ser::SerializeTuple;
 
 use crate::metrics::{Metric, Observation};
+use crate::power_scale::PowerScale;
 
 const HISTORY_SIZE: usize = 600;
 const WINDOW_SIZE: u64 = 72;
@@ -39,6 +40,7 @@ pub struct History {
     registry: Vec<Metric>,
     indices: HashMap<String, usize>,
     samples: VecDeque<Sample>,
+    power_scale: PowerScale,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,7 +56,13 @@ impl History {
             registry: Vec::new(),
             indices: HashMap::new(),
             samples: VecDeque::with_capacity(HISTORY_SIZE),
+            power_scale: PowerScale::default(),
         }
+    }
+
+    pub fn with_power_scale(mut self, scale: PowerScale) -> Self {
+        self.power_scale = scale;
+        self
     }
 
     pub fn push(&mut self, at: Duration, observations: Vec<Observation>) {
@@ -144,6 +152,7 @@ impl History {
             }
         }
 
+        let power_scale = cols.contains(&"power.sys").then_some(self.power_scale);
         Snapshot {
             v: 2,
             epoch: self.epoch,
@@ -160,6 +169,7 @@ impl History {
                 .into_iter()
                 .map(|(cursor, bucket)| Row(cursor, bucket.into_iter().map(Mean::mean).collect()))
                 .collect(),
+            power_scale,
         }
     }
 }
@@ -202,6 +212,8 @@ pub struct Snapshot<'a> {
     missing: Vec<&'a str>,
     cur: Vec<Option<f64>>,
     rows: Vec<Row>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    power_scale: Option<PowerScale>,
 }
 
 impl Snapshot<'_> {
@@ -498,5 +510,55 @@ mod tests {
 
         history.push(Duration::from_secs(10), observations(&initial));
         assert_eq!(history.epoch, 101);
+    }
+
+    #[test]
+    fn power_scale_is_additive_and_only_follows_projected_system_power() {
+        for (scale, expected) in [
+            (
+                PowerScale::for_mac("Apple M5 Ultra", "Mac17,15"),
+                json!({"source": "table", "watts": 385.0}),
+            ),
+            (
+                PowerScale::for_mac("Apple M4", "Mac16,12"),
+                json!({"source": "estimate", "watts": 45.0}),
+            ),
+            (
+                PowerScale::default(),
+                json!({"source": "estimate", "watts": 150.0}),
+            ),
+        ] {
+            let mut history = History::new(100).with_power_scale(scale);
+            let ids = ["power.chip", "power.sys"];
+            let now = Duration::ZERO;
+            let before = wire(history.snapshot(Step::Second, 0, &ids, now));
+            assert_eq!(before["missing"], json!(ids));
+            assert!(before.get("power_scale").is_none());
+
+            history.push(
+                now,
+                observations(&[("power.sys", 100.0), ("power.chip", 15.0)]),
+            );
+            let recent = wire(history.snapshot(Step::Second, 0, &ids, now));
+            assert_eq!(recent["cols"], json!(ids));
+            assert_eq!(recent["cur"], json!([15.0, 100.0]));
+            assert_eq!(recent["power_scale"], expected);
+            let only_chip = wire(history.snapshot(Step::Second, 0, &ids[..1], now));
+            assert!(only_chip.get("power_scale").is_none());
+
+            let later = Duration::from_secs(2);
+            history.push(later, observations(&[("power.sys", 480.0)]));
+            let high = wire(history.snapshot(Step::Second, 1, &ids, later));
+            assert_eq!(high["cur"], json!([null, 480.0]));
+            assert_eq!(high["power_scale"], expected);
+
+            let later = Duration::from_secs(100);
+            history.push(later, observations(&[("power.chip", 20.0)]));
+            let after = wire(history.snapshot(Step::FiveSeconds, 20, &ids, later));
+            assert_eq!(after["cur"], json!([20.0, null]));
+            assert_eq!(after["rows"], json!([]));
+            assert_eq!(after["epoch"], recent["epoch"]);
+            assert_eq!(after["power_scale"], expected);
+        }
     }
 }
