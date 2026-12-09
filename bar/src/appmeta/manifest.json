@@ -5,5 +5,11 @@
   "version": "1.0.0",
   "api_version": "27.12.0",
   "heap_size_kib": 512,
-  "description": "Mac performance monitor over USB"
+  "description": "Mac performance monitor over USB",
+  "controls": {
+    "start": "While readings are showing, press Start to toggle automatic page rotation. BusyMon remembers the choice.",
+    "encoder": "Turn to switch pages. During ROTATE ON, turn clockwise to lengthen the interval, counterclockwise to shorten.",
+    "ok": "Press OK to switch between DEMO and NO MAC.",
+    "back": "Press Back to exit BusyMon. It reopens on the same page."
+  }
 }
