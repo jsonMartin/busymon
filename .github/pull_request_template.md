@@ -4,4 +4,4 @@
 
 ## Checklist
 
-- [ ] I agree my contribution is licensed under Apache-2.0 and I will sign the contributor agreement.
+- [ ] I have signed the BusyMon contributor license agreement through CLA Assistant, and I am contributing as an individual, not on behalf of a company. This is my own work, and if I have an employer, it has permitted me to submit it. I have noted any substantial AI-generated code and any third-party code in the description above.
