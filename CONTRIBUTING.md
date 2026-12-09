@@ -79,7 +79,7 @@ Report a security problem privately through [GitHub's security advisories](https
 
 BusyMon is licensed under the [GNU General Public License, version 3 only](LICENSE) (GPL-3.0-only).
 
-Contributions are accepted only after the contributor signs the [BusyMon Individual Contributor License Agreement](GIST_URL) through CLA Assistant. CLA Assistant prompts you on your first pull request, and you sign once with your GitHub account. A pull request cannot be merged until the agreement is signed.
+Contributions are accepted only after the contributor signs the [BusyMon Individual Contributor License Agreement](CLA.md) through CLA Assistant. CLA Assistant prompts you on your first pull request, and you sign once with your GitHub account. A pull request cannot be merged until the agreement is signed.
 
 You keep the copyright in your contribution. The agreement is a license, not an assignment. It gives the project owner (Jason Martin, and any successor or company he forms to hold the project) a perpetual, irrevocable license to use, sublicense and relicense your contribution on any terms, including proprietary and commercial terms. Accepted contributions are published in this repository under GPL-3.0-only.
 
