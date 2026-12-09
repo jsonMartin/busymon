@@ -88,3 +88,33 @@ test("an empty selection keeps polling the catalogue and step 5 can have age bef
   expect(five.frame(0).current).toEqual([0.3]);
   expect(five.frame(0).history.every((row) => row === undefined)).toBe(true);
 });
+
+test("malformed incremental replies preserve the last good frame and cursor for a retry", () => {
+  const ids = ["cpu", "gpu"];
+  const cache = windowFor(ids);
+  cache.accept(snapshot(1, 1, ids, [0.1, 0.9], [[1, 0.1, 0.9]]), 1000);
+  const before = cache.frame(2000);
+  const next = snapshot(1, 3, ids, [0.3, 0.7], [[2, 0.2, 0.8], [3, 0.3, 0.7]]);
+  expect(() => cache.accept({ ...next, cols: ["gpu", "cpu"] }, 2000)).toThrow("Invalid sample projection");
+  expect(() => cache.accept({ ...next, rows: [next.rows[0], next.rows[0]] }, 2000)).toThrow("Invalid sample row position");
+  expect(cache.url()).toEndWith("&after=1");
+  expect(cache.sampleTime).toBe(1000);
+  expect(cache.frame(2000)).toEqual(before);
+
+  expect(cache.accept(next, 3000)).toBe(true);
+  expect(cache.url()).toEndWith("&after=3");
+  expect(cache.frame(3000).history.slice(-3)).toEqual([[1, 0.1, 0.9], ...next.rows]);
+});
+
+test("stale five-second history adds one gap per bucket while the current reading expires immediately", () => {
+  const cache = windowFor(["cpu"], 1, undefined, 5);
+  cache.accept(snapshot(1, 1, ["cpu"], [0.9], [[1, 0.4]], 500, 5), 1000);
+  const fresh = cache.frame(3499);
+  expect(fresh.current).toEqual([0.9]);
+  expect(fresh.history.at(-1)).toEqual([1, 0.4]);
+  const stale = cache.frame(3500);
+  expect(stale.current).toBeUndefined();
+  expect(stale.history.slice(-2)).toEqual([[1, 0.4], undefined]);
+  expect(cache.frame(8499).history.slice(-2)).toEqual([[1, 0.4], undefined]);
+  expect(cache.frame(8500).history.slice(-3)).toEqual([[1, 0.4], undefined, undefined]);
+});

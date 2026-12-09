@@ -24,6 +24,27 @@ bun run build
 
 `bun run build` packages the app with the BUSY Bar CLI. The visual tests compare rendered pixels with approved image hashes, so a change to what the display shows needs its approved hashes updated in the same change.
 
+### Install a development build on a Bar
+
+These commands are for development. For regular installs and updates, use the [BUSY Bar Apps Catalog](https://apps.busy.app/).
+
+Use Git and [Bun](https://bun.sh/) to build the package:
+
+```sh
+git clone https://github.com/jsonMartin/busymon
+cd busymon/bar
+bun install
+bun run build
+```
+
+The package is `bar/dist/io.github.jsonmartin.busymon.tgz`, relative to the top of the checkout. Connect the Bar by USB and run this from `bar/`:
+
+```sh
+bun run busy-cli app install
+```
+
+You can also upload and install a newer development build from the **Apps** tab in the Bar's web interface. See [Manage apps on BUSY Bar](https://docs.busy.app/bar/apps-and-integrations/manage-apps).
+
 ## Companion
 
 ```sh

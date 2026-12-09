@@ -300,6 +300,13 @@
         "t2": {"type": "integer", "label": "High starts at (W)", "default": 50, "min": 0, "max": 2147483647}
       }
     },
+    "display": {
+      "type": "group",
+      "label": "Display",
+      "fields": {
+        "show_percent": {"type": "boolean", "label": "Show percent", "default": false, "description": "In three columns, use short labels and show % for CPU, GPU and RAM, and W for Power."}
+      }
+    },
     "rotation": {
       "type": "group",
       "label": "Rotation",

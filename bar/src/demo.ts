@@ -38,6 +38,7 @@ function reading(n: number): number[] {
   const pressure = 0.45 + 0.35 * wave(0.12, 1);
   const cpu = 0.2 + 0.75 * wave(0.21);
   const gpu = 0.05 + 0.6 * wave(0.35, 1);
+  const parts = [1 + 18 * cpu, 0.3 + 22 * gpu, 1.5 * burst(0.15, 1), 0.6 + 1.2 * wave(0.08)];
   return [
     cpu,
     gpu,
@@ -46,7 +47,8 @@ function reading(n: number): number[] {
     190_000_000 * burst(0.29, 2),
     45 + 25 * wave(0.11, 1),
     45 + 20 * wave(0.17, 2),
-    8 + 32 * wave(0.19),
+    // System power includes the rest of the Mac as well as these four parts.
+    parts.reduce((sum, part) => sum + part, 0) + 4 + 3 * wave(0.19),
     50_000 + 1_450_000 * wave(0.26),
     50_000 + 450_000 * wave(0.31, 1),
     pressure,
@@ -54,10 +56,7 @@ function reading(n: number): number[] {
     ...Array.from({ length: DEMO_CORES }, (_, core) => Math.min(1, Math.max(0, cpu + 0.35 * Math.sin(n * 0.4 + core * 1.7)))),
     1_300 + 1_700 * wave(0.07),
     1_250 + 1_650 * wave(0.07, 0.4),
-    1 + 18 * cpu,
-    0.3 + 22 * gpu,
-    1.5 * burst(0.15, 1),
-    0.6 + 1.2 * wave(0.08),
+    ...parts,
   ];
 }
 

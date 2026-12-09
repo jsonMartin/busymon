@@ -13,6 +13,7 @@ const order = ["A", "C", "D", "E", "F", "G", "I", "J", "K", "L"] as const;
 const approvedColorSettings = {
   ...LEGACY_PAGES,
   ...EMPTY_ADDED_PAGES,
+  display: { show_percent: true },
   cpu: { mode: "thresholds", t1: 50, t2: 80 },
   gpu: { mode: "thresholds", t1: 50, t2: 80 },
   ram: { mode: "thresholds", t1: 60, t2: 85 },
@@ -22,7 +23,7 @@ const approvedColorSettings = {
   temp: { show_units: false },
   net: { show_units: false },
 };
-const approvedWidgets = normalizeSettings(approvedColorSettings).widgets;
+const { widgets: approvedWidgets, showPercent } = normalizeSettings(approvedColorSettings);
 const PAGES: Page[] = [
   { layout: "three", slots: ["cpu", "gpu", "ram"] },
   { layout: "split", slots: ["cpu", "gpu"] },
@@ -73,9 +74,30 @@ for (const [index, name] of order.entries()) {
   test(`matches approved page ${name} at 72×16`, () => {
     const cache = windowFor(INTERNAL_COLS, 1, approved.ramTotal);
     cache.accept(snapshot, 0);
-    expect(frameHash(renderTiles(cache.frame(0), PAGES[index], approvedWidgets))).toBe(approved.rgbSha256[name]);
+    const frame = cache.frame(0);
+    const page = PAGES[index];
+    expect(frameHash(renderTiles(frame, page, approvedWidgets, { showPercent }))).toBe(approved.rgbSha256[name]);
+    expect(frameHash(renderTiles(frame, page, approvedWidgets))).toBe(name === "A"
+      ? "3de88affb766a8d37850ab58830495aa00ddd3af0bf5c26bc5b507897aa07754" : approved.rgbSha256[name]);
   });
 }
+
+test("three-column labels fall back to one letter for complete three-digit readings", () => {
+  const page: Page = { layout: "three", slots: ["cpu", "power", "ram"] };
+  const cols = ["cpu", "power.sys", "mem.used"];
+  const cache = windowFor(cols, 1, 100);
+  const headerTops = (second: number, reading: number[]) => {
+    cache.accept(named(1, second, cols, reading, [[second, ...reading]]), 0);
+    return renderTiles(cache.frame(0), page).map((tile) => splitXpm(tile).rows[0].replace(/[^.l]/g, "#"));
+  };
+
+  expect(headerTops(1, [0.99, 99, 99])).toEqual([
+    ".ll.ll..l.l....###.###", "ll..l.l.ll.....###.###", "ll...l..l.l....###.###",
+  ]);
+  expect(headerTops(2, [1, 145, 100])).toEqual([
+    ".ll.........#..###.###", "ll..........#..#.#.###", "ll..........#..###.###",
+  ]);
+});
 
 test("renders disk and power fallback labels, unavailable readings, and independent graph gaps", () => {
   const cols = AGGREGATE_COLS.map((id) => id === "power.sys" ? "power.chip" : id);

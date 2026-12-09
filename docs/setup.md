@@ -16,7 +16,6 @@ BusyMon has two parts. The **Bar app** draws the display on your BUSY Bar. The *
 | --- | --- |
 | A BUSY Bar | Connected to the Mac by USB, with HTTP API 27.12.0 or newer. A Bar with an older version refuses the app, so update the Bar's firmware first. BusyMon does not use Wi-Fi yet; see the [roadmap](../ROADMAP.md). |
 | An Apple Silicon Mac | Intel Macs are not supported. Linux and Windows companions are on the [roadmap](../ROADMAP.md). |
-| Git and Bun | Only to build the Bar package yourself, until BusyMon is listed in the BUSY Bar apps catalog. |
 | A Rust toolchain | The companion is built from source with Cargo. Prebuilt downloads are unavailable. Rust 1.88 or newer is required. The installer installs Rust if it is missing. |
 | Apple's command line developer tools | The installer asks macOS to install them if they are missing. You can also run `xcode-select --install` yourself. |
 
@@ -24,31 +23,7 @@ No Mac nearby? The Bar app runs by itself in [DEMO](configuration.md#demo-and-no
 
 ## 1. Install the Bar app
 
-BusyMon installs on the Bar as a `.tgz` package through the Bar's web interface.
-
-1. Get the package. Once BusyMon is listed in the [BUSY Bar Apps Catalog](https://apps.busy.app/), download its `.tgz` there, or [build it yourself](#build-the-package-yourself).
-2. Connect the BUSY Bar to your Mac by USB and open `http://10.0.4.20`.
-3. Go to the **Apps** tab and click **Add app**.
-4. Select the `.tgz` file, click **Upload**, then click **Install app**.
-
-These are the steps in BUSY's own guide, [Manage apps on BUSY Bar](https://docs.busy.app/bar/apps-and-integrations/manage-apps).
-
-### Build the package yourself
-
-This needs Git and [Bun](https://bun.sh/).
-
-```sh
-git clone https://github.com/jsonMartin/busymon
-cd busymon/bar
-bun install
-bun run build
-```
-
-From the top of the checkout, the package is `bar/dist/io.github.jsonmartin.busymon.tgz`. Upload it as above, or, with the Bar connected by USB, let the BUSY Bar CLI upload and install it:
-
-```sh
-bun run busy-cli app install
-```
+Install BusyMon from the [BUSY Bar Apps Catalog](https://apps.busy.app/). Bar app updates also come from the catalog.
 
 ## 2. Install the companion
 
@@ -62,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/jsonMartin/busymon/main/install.sh 
 
 Run this way, the installer builds the companion from the public repository. To pass an option, add `-s --` and the option after `bash`, for example `| bash -s -- --dry-run`.
 
-If you have a checkout, run the installer from its top folder instead, and it builds your local copy. If you built the Bar package above, you are in `busymon/bar`, so run `cd ..` first.
+If you have a checkout, run the installer from its top folder instead, and it builds your local copy.
 
 ```sh
 ./install.sh
@@ -149,7 +124,7 @@ git pull
 ./install.sh
 ```
 
-Update the Bar app by uploading a newer package in the Bar's web interface: **Apps**, then BusyMon, then **Update app**. With a checkout and the Bar connected by USB, `bun run busy-cli app install` from `busymon/bar` installs the package you last built instead.
+Get Bar app updates from the [BUSY Bar Apps Catalog](https://apps.busy.app/).
 
 ## Uninstall
 
@@ -161,4 +136,4 @@ From a checkout, `./install.sh --uninstall` does the same. This unloads the comp
 
 If you installed by hand with Cargo, run `cargo uninstall busymon-companion`.
 
-Delete the Bar app in the Bar's web interface: **Apps**, then BusyMon, then **Delete app**. If your Bar's web interface does not offer **Delete app**, connect the Bar by USB and run `bun run busy-cli app uninstall` from `busymon/bar`. The CLI removes the app but keeps its settings on the Bar.
+Delete the Bar app in the Bar's web interface: **Apps**, then BusyMon, then **Delete app**.
