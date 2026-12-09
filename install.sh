@@ -324,7 +324,7 @@ EOF
     release_version="${tag#companion-v}"
     release_url="https://github.com/jsonMartin/busymon/releases/download/$tag"
     # The trust anchor belongs to the reviewed installer, outside the downloaded bytes.
-    local -r team_id='TEAMID_PLACEHOLDER'
+    local -r team_id='TE53RS772T'
     [[ "$team_id" =~ ^[A-Z0-9]{10}$ ]] || fail "$tag: the Apple Team ID pin is missing."
     if [[ "$dry_run" == yes ]]; then
       printf 'Selected prebuilt companion release: %s\n' "$tag"

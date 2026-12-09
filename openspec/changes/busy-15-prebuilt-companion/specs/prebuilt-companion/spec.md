@@ -96,8 +96,8 @@ Before executing the candidate or changing a live file, the installer SHALL requ
 
 #### Scenario: Invalid identity or missing pin
 
-- **WHEN** the verified signature belongs to a different Team, the candidate is unsigned, or the compiled-in Team ID is a placeholder
-- **THEN** reject before executing or changing live state. A placeholder exits nonzero before download, including in a prebuilt dry run.
+- **WHEN** the verified signature belongs to a different Team, the candidate is unsigned, or the public Team ID pin is missing or invalid
+- **THEN** reject before executing or changing live state. A missing or invalid pin exits nonzero before download, including in a prebuilt dry run.
 
 #### Scenario: Installer rejection
 
