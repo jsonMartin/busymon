@@ -40,7 +40,7 @@ export class AlertEvaluator {
   private armed = false;
   private firstHigh: { latest: number; last: number } | undefined;
   private pending: { event: AlertEvent; emittedAt: AlertClockReading } | undefined;
-  private cooldown: { until: number; continuity: number } | "awaiting-clock" | undefined;
+  private cooldown: { until: number; continuity: number; expired: boolean } | "awaiting-clock" | undefined;
 
   constructor(rule: AlertSettings, clock: VerifiedAlertClock) {
     this.rule = rule;
@@ -78,6 +78,7 @@ export class AlertEvaluator {
     this.cooldown = {
       until: now.ms + this.clock.maxReadErrorMs + this.rule.cooldown * MS_PER_SECOND,
       continuity: now.continuity,
+      expired: false,
     };
   }
 
@@ -96,8 +97,12 @@ export class AlertEvaluator {
       sent.ms <= received.ms && received.ms <= now.ms;
     if (validClock && this.cooldown &&
         (this.cooldown === "awaiting-clock" || this.cooldown.continuity !== now.continuity)) {
-      // A reading in the recovered interval is a safe upper bound for starting a full cooldown.
-      this.startCooldown(now);
+      if (this.cooldown !== "awaiting-clock" && this.cooldown.expired) {
+        this.cooldown = undefined;
+      } else {
+        // A reading in the recovered interval is a safe upper bound for starting a full cooldown.
+        this.startCooldown(now);
+      }
     }
     const uninterrupted = validClock && previousBounds && sent.continuity === previousBounds.evaluated.continuity &&
       sent.ms >= previousBounds.evaluated.ms && now.ms + q - previousBounds.earliest < ALERT_STALE_MS;
@@ -119,6 +124,11 @@ export class AlertEvaluator {
     if (!bounds || column === undefined || value == null || high === undefined) {
       this.interrupt();
       return;
+    }
+
+    // Keep the deadline on this clock for late replies, even after proving it passed.
+    if (this.cooldown && this.cooldown !== "awaiting-clock" && bounds.earliest >= this.cooldown.until) {
+      this.cooldown.expired = true;
     }
 
     if (uninterrupted && previous?.epoch === epoch && last !== previous.last + 1) {

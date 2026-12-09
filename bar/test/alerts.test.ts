@@ -244,6 +244,25 @@ test("cooldown remains conservative across detected forward and backward steps",
   }
 });
 
+test("clock steps cannot restart a proven expired cooldown", () => {
+  for (const offset of [-60_000, 60_000]) {
+    const { at, evaluator, reply, ids } = fixture({ ...cpuRule, sustain: 1 });
+    at(0, 0.8);
+    at(1, 0.98);
+    at(2, 0.98);
+    const first = at(3, 0.98)!;
+    expect(first.last).toBe(4);
+    evaluator.cueStarted(first);
+    for (let second = 4; second < 100; second++) at(second, 0.8);
+    for (let second = 100; second <= 104; second++) {
+      const now = stamp(second * 1_000 + offset, 1);
+      const value = second === 100 ? 0.8 : 0.98;
+      expect(reply(snapshot(1, second + 1, ids, [value], []), now, now)?.last)
+        .toBe(second === 103 ? 104 : undefined);
+    }
+  }
+});
+
 test("a missing cue-start reading recovers with a fresh cooldown and crossing", () => {
   const { at, evaluator, setClock } = fixture({ ...cpuRule, sustain: 1, cooldown: 1 });
   at(0, 0.8);
