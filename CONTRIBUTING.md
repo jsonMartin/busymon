@@ -75,6 +75,12 @@ If you have found a bug or have a fix in mind, open an issue and say what you ra
 
 Report a security problem privately through [GitHub's security advisories](https://github.com/jsonMartin/busymon/security/advisories/new) instead of a public issue. The companion's [security model](docs/companion.md#security-model) describes what it is meant to guarantee.
 
-## License
+## Licensing and contributions
 
 BusyMon is licensed under the [GNU General Public License, version 3 only](LICENSE).
+
+By opening a pull request, you license your contribution under the Apache License 2.0 (Apache-2.0).
+
+Before a pull request can be merged, every contributor must sign the project's contributor agreement (linked once live) through CLA Assistant.
+
+Until the contributor agreement is live, pull requests from outside contributors will be held without merging. Issues, bug reports, and feedback are welcome.
