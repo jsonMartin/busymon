@@ -6,7 +6,7 @@ A sustained high reading should get the user's attention while BusyMon is open, 
 
 ## What Changes
 
-Add opt-in CPU and critical-memory-pressure alerts on the Bar with a matrix pulse and an optional chime. Multi-Mac alerts are outside scope.
+Add opt-in CPU and critical-memory-pressure alerts on the Bar with a matrix pulse and an optional chime.
 
 ## Capabilities
 

@@ -2,7 +2,7 @@
 
 ### Requirement: Opt-in rule settings
 
-BusyMon SHALL provide free, opt-in threshold alerts for the single Mac on its USB connection while the Bar app is running.
+BusyMon SHALL provide opt-in threshold alerts for the single Mac on its USB connection while the Bar app is running.
 
 #### Scenario: Configure an alert
 
