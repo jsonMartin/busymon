@@ -123,7 +123,11 @@ fn bar(report: &mut Report, probe: &mut impl UsbProbe) -> Option<Link> {
 
 fn read_inventory(probe: &mut impl UsbProbe, link: &Link) -> Option<Option<AppInfo>> {
     let inventory: Inventory = get_json(probe, link, "/api/apps/list", INVENTORY_LIMIT).ok()?;
-    if inventory.apps.iter().any(|app| app.id.is_empty()) {
+    if inventory
+        .apps
+        .iter()
+        .any(|app| app.id.is_empty() || app.id.chars().any(char::is_whitespace))
+    {
         return None;
     }
     let mut matches = inventory.apps.into_iter().filter(|app| app.id == APP);

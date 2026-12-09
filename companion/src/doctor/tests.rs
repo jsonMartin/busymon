@@ -20,6 +20,7 @@ struct Os {
     disabled: bool,
     processes: Vec<(u32, &'static str, Vec<&'static str>)>,
     listener: Option<(u32, u32)>,
+    listener_host: &'static str,
     inbound: Option<(u32, u32)>,
     first_empty: bool,
     policy: &'static str,
@@ -38,6 +39,7 @@ impl Default for Os {
             disabled: false,
             processes: vec![(15, BIN, vec![BIN, "doctor"]), (77, BIN, vec![BIN])],
             listener: Some((77, 501)),
+            listener_host: "10.0.4.21",
             inbound: Some((77, 501)),
             first_empty: false,
             policy: "allow",
@@ -110,19 +112,10 @@ impl Host for Os {
                     .collect::<Vec<_>>()
                     .join("\n"),
             ),
-            (
-                "/usr/sbin/lsof",
-                [
-                    "-nP",
-                    "-a",
-                    "-iTCP@10.0.4.21:47210",
-                    "-sTCP:LISTEN",
-                    "-Fpun",
-                ],
-            ) => {
+            ("/usr/sbin/lsof", ["-nP", "-a", "-iTCP:47210", "-sTCP:LISTEN", "-Fpun"]) => {
                 assert_eq!(timeout, Some(Duration::from_secs(1)));
                 self.listener.map_or_else(no_socket, |(pid, uid)| {
-                    socket(pid, uid, &format!("{HOST}:47210"))
+                    socket(pid, uid, &format!("{}:47210", self.listener_host))
                 })
             }
             (
@@ -699,5 +692,60 @@ fn doctor_dispatch_preserves_companion_arguments() {
             |_| panic!("Unexpected service startup")
         )
         .is_err()
+    );
+}
+
+#[test]
+fn doctor_reports_an_unattributed_listener_without_suggesting_another_start() {
+    for (path, address) in [(OTHER, "10.0.4.21"), ("/bin/sh", "*")] {
+        let mut host = Os {
+            gui: "absent",
+            plist: false,
+            processes: vec![(15, BIN, vec![BIN, "doctor"]), (77, path, vec![path])],
+            listener_host: address,
+            ..Os::default()
+        };
+        let output = verify(
+            &mut host,
+            &mut Wire::default(),
+            2,
+            &[
+                "UNKNOWN Companion process:",
+                "UNKNOWN USB listener:",
+                "PID 77",
+                path,
+            ],
+        );
+        assert!(!output.contains("Start the installed busymon-companion from Terminal."));
+    }
+}
+
+#[test]
+fn doctor_does_not_treat_a_configured_wrapper_as_the_companion() {
+    let mut host = Os {
+        target: "/bin/sh",
+        processes: vec![
+            (15, BIN, vec![BIN, "doctor"]),
+            (77, "/bin/sh", vec!["/bin/sh"]),
+        ],
+        listener: None,
+        policy: "off",
+        ..Os::default()
+    };
+    let report = verify(&mut host, &mut Wire::default(), 1, &["FAIL USB listener:"]);
+    assert!(!report.contains("PASS Companion process:"), "{report}");
+}
+
+#[test]
+fn doctor_treats_a_blank_inventory_id_as_malformed() {
+    let mut wire = Wire {
+        inventory: Some(br#"{"apps":[{"id":" "}]}"#.to_vec()),
+        ..Wire::default()
+    };
+    verify(
+        &mut Os::default(),
+        &mut wire,
+        2,
+        &["UNKNOWN Bar app:", APPS],
     );
 }

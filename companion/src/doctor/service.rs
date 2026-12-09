@@ -1,4 +1,5 @@
 use std::io;
+use std::path::Path;
 use std::time::Duration;
 
 use nix::libc;
@@ -81,13 +82,7 @@ fn disabled(host: &mut impl Host, domain: &str) -> Option<bool> {
     }
 }
 
-fn agent(
-    report: &mut Report,
-    host: &mut impl Host,
-    local: &Local<'_>,
-    job: &Job,
-    domain: &str,
-) -> Option<String> {
+fn agent(report: &mut Report, host: &mut impl Host, local: &Local<'_>, job: &Job, domain: &str) {
     let name = "Automatic start";
     let Some(home) = local.home else {
         report.add(
@@ -96,7 +91,7 @@ fn agent(
             "Home directory unavailable",
             SESSION,
         );
-        return None;
+        return;
     };
     let path = format!("{home}/Library/LaunchAgents/{LABEL}.plist");
     let configured = match host.canonical(&path) {
@@ -109,7 +104,7 @@ fn agent(
                 "LaunchAgent plist is unreadable",
                 SESSION,
             );
-            return None;
+            return;
         }
     };
     if !configured {
@@ -122,17 +117,17 @@ fn agent(
                 SESSION,
             ),
         }
-        return None;
+        return;
     }
     let command = host.command(
         "/usr/bin/plutil",
         &["-extract", "ProgramArguments.0", "raw", "-o", "-", &path],
         None,
     );
-    let target = match command {
+    match command {
         Ok(result) if result.code == Some(0) && result.stdout.trim_end().starts_with('/') => {
             match host.canonical(result.stdout.trim_end()) {
-                Ok(target) => target,
+                Ok(_) => {}
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     report.add(
                         name,
@@ -140,7 +135,7 @@ fn agent(
                         "Configured LaunchAgent executable is missing",
                         REPAIR,
                     );
-                    return None;
+                    return;
                 }
                 Err(_) => {
                     report.add(
@@ -149,7 +144,7 @@ fn agent(
                         "Configured LaunchAgent executable is unreadable",
                         SESSION,
                     );
-                    return None;
+                    return;
                 }
             }
         }
@@ -160,7 +155,7 @@ fn agent(
                 "LaunchAgent plist has no readable executable path",
                 REPAIR,
             );
-            return None;
+            return;
         }
     };
     match (job, disabled(host, domain)) {
@@ -171,7 +166,6 @@ fn agent(
         (Job::Running(pid), Some(false)) => report.add(name, Verdict::Pass, format!("GUI job PID {pid} is running"), ""),
         _ => report.add(name, Verdict::Unknown, "GUI job or login-item state is inconclusive", SESSION),
     }
-    Some(target)
 }
 
 struct Process {
@@ -197,12 +191,12 @@ fn pids(host: &mut impl Host, uid: u32) -> Option<Vec<u32>> {
         .collect()
 }
 
-fn processes(host: &mut impl Host, local: &Local<'_>, targets: &[&str]) -> (Vec<Process>, bool) {
+fn processes(host: &mut impl Host, local: &Local<'_>) -> (Vec<Process>, bool) {
     let mut processes = Vec::new();
     let Some(pids) = pids(host, local.uid) else {
         return (processes, false);
     };
-    let mut complete = !targets.is_empty();
+    let mut complete = local.invoked.is_some();
     for pid in pids.into_iter().filter(|&pid| pid != local.pid) {
         let path = match host.executable(pid) {
             Ok(path) => path,
@@ -212,13 +206,19 @@ fn processes(host: &mut impl Host, local: &Local<'_>, targets: &[&str]) -> (Vec<
                 continue;
             }
         };
-        if !targets.contains(&path.as_str()) {
+        let invoked = local.invoked == Some(path.as_str());
+        if !invoked
+            && Path::new(&path).file_name().and_then(|name| name.to_str())
+                != Some("busymon-companion")
+        {
             continue;
         }
         match host.arguments(pid) {
             Ok(args) => match args.as_slice() {
-                [_] => processes.push(Process { pid, path }),
-                [_, flag, _] if flag == "--synthetic" => processes.push(Process { pid, path }),
+                [_] if invoked => processes.push(Process { pid, path }),
+                [_, flag, _] if invoked && flag == "--synthetic" => {
+                    processes.push(Process { pid, path })
+                }
                 [_, command] if command == "doctor" => {}
                 _ => complete = false,
             },
@@ -276,13 +276,23 @@ pub(super) fn inspect(
 ) -> Option<Listener> {
     let domain = format!("gui/{}", local.uid);
     let job = job(host, &domain);
-    let configured = agent(report, host, local, &job, &domain);
-    let targets: Vec<_> = local
-        .invoked
-        .into_iter()
-        .chain(configured.as_deref())
-        .collect();
-    let (processes, complete) = processes(host, local, &targets);
+    agent(report, host, local, &job, &domain);
+    let (processes, complete) = processes(host, local);
+    let selector = format!("-iTCP:{PORT}");
+    let output = host.command(
+        LSOF,
+        &["-nP", "-a", &selector, "-sTCP:LISTEN", "-Fpun"],
+        Some(Duration::from_secs(1)),
+    );
+    let endpoint = format!("{HOST}:{PORT}");
+    // A wildcard listener can occupy the USB endpoint without binding to its address explicitly.
+    let wildcard = format!("*:{PORT}");
+    let candidates = output.as_ref().ok().and_then(sockets).map(|sockets| {
+        sockets
+            .into_iter()
+            .filter(|socket| socket.name == endpoint || socket.name == wildcard)
+            .collect::<Vec<_>>()
+    });
     let name = "Companion process";
     if !processes.is_empty() {
         let pids: Vec<_> = processes.iter().map(|p| p.pid.to_string()).collect();
@@ -292,7 +302,7 @@ pub(super) fn inspect(
             format!("Matching service PID(s): {}", pids.join(", ")),
             "",
         );
-    } else if complete {
+    } else if complete && matches!(candidates.as_deref(), Some([])) {
         report.add(
             name,
             Verdict::Fail,
@@ -308,41 +318,34 @@ pub(super) fn inspect(
         );
     }
 
-    let selector = format!("-iTCP@{HOST}:{PORT}");
-    let output = host.command(
-        LSOF,
-        &["-nP", "-a", &selector, "-sTCP:LISTEN", "-Fpun"],
-        Some(Duration::from_secs(1)),
-    );
-    let endpoint = format!("{HOST}:{PORT}");
     let name = "USB listener";
-    let Some(sockets) = output.as_ref().ok().and_then(sockets) else {
-        report.add(
-            name,
-            Verdict::Unknown,
-            "Socket query could not verify the USB listener",
-            BIND,
-        );
-        return None;
+    let socket = match candidates.as_deref() {
+        Some([]) => {
+            report.add(
+                name,
+                Verdict::Fail,
+                format!("No listener on {endpoint}"),
+                BIND,
+            );
+            return None;
+        }
+        Some([socket]) => socket,
+        _ => {
+            report.add(
+                name,
+                Verdict::Unknown,
+                "Socket query could not verify a single USB listener",
+                BIND,
+            );
+            return None;
+        }
     };
-    let mut candidates = sockets.iter().filter(|socket| socket.name == endpoint);
-    let Some(socket) = candidates.next() else {
-        report.add(
-            name,
-            Verdict::Fail,
-            format!("No listener on {endpoint}"),
-            BIND,
-        );
-        return None;
-    };
+    let executable = host.executable(socket.pid).ok();
     let process = processes.iter().find(|process| process.pid == socket.pid);
-    if candidates.next().is_none()
+    if socket.name == endpoint
         && socket.uid == local.uid
         && let Some(process) = process
-        && host
-            .executable(socket.pid)
-            .as_deref()
-            .is_ok_and(|path| path == process.path)
+        && executable.as_deref() == Some(process.path.as_str())
     {
         let launch = match job {
             Job::Running(pid) if pid == socket.pid => "GUI",
@@ -366,8 +369,14 @@ pub(super) fn inspect(
     report.add(
         name,
         Verdict::Unknown,
-        format!("Socket ownership on {endpoint} could not be attributed"),
-        BIND,
+        format!(
+            "Listener {} has PID {}, UID {}, executable {}",
+            socket.name,
+            socket.pid,
+            socket.uid,
+            executable.as_deref().unwrap_or("unknown")
+        ),
+        "Inspect the process using the port before starting another companion.",
     );
     None
 }
