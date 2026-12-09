@@ -2,14 +2,14 @@
 
 ### Requirement: CI coverage on develop PRs
 
-PRs into `develop` SHALL run the five companion, Bar and installer checks.
+PRs into `develop` SHALL run the six companion, Bar and installer checks.
 
-The merged repository hygiene workflow runs `cargo test --locked`, `cargo clippy --locked --all-targets -- -D warnings` and `bun test`. The CI follow-up still needs `bun run build` in `bar/` and `bash tools/test-install.sh` on Apple Silicon macOS 15 or newer with a real companion build. Confirm all five commands ran on a PR into `develop` before claiming full coverage. CI workflow changes are 🔴 changes.
+CI workflow changes are 🔴 changes.
 
 #### Scenario: Confirm full workflow coverage
 
 - **WHEN** a PR targets `develop`
-- **THEN** confirm all five commands ran before claiming full CI coverage.
+- **THEN** Confirm all six commands ran before claiming coverage. The merged workflow runs `cargo test --locked`, `cargo clippy --locked --all-targets -- -D warnings` and `bun test`. The follow-up adds `bun run build` in `bar/` and `bash tools/test-install.sh` (a real companion build) plus `bash tools/test-prebuilt-install.sh` on Apple Silicon macOS 15 or newer.
 
 ### Requirement: Read-only diagnostic and actionable verdicts
 
@@ -23,7 +23,7 @@ The installed companion SHALL expose `busymon-companion doctor` and report read-
 #### Scenario: Choose verdicts and an exit code
 
 - **WHEN** the diagnostic finishes the setup checks
-- **THEN** Print one verdict per check with an evidence line and a next step for each failure or unknown. Use `FAIL` for confirmed problems, `UNKNOWN` for inconclusive checks and `PASS` for verified checks. Use exit 1 for a confirmed failure, 2 when there is an unresolved check and no failure, and 0 when all applicable checks pass. A missing automatic start configuration is informational because `--no-autostart` and a manual Cargo install are supported.
+- **THEN** Print one verdict per applicable check with an evidence line and a next step for each failure or unknown. Informational results do not change the exit code. Use `FAIL` for confirmed problems, `UNKNOWN` for inconclusive checks and `PASS` for verified checks. Use exit 1 for a confirmed failure, 2 when there is an unresolved check and no failure, and 0 when all applicable checks pass. A missing automatic start configuration is informational because `--no-autostart` and a manual Cargo install are supported.
 
 #### Scenario: Exercise actual doctor dispatch
 
@@ -52,7 +52,7 @@ Doctor SHALL distinguish the per-user LaunchAgent, the companion process and the
 #### Scenario: Attribute processes and listeners
 
 - **WHEN** doctor checks who is running and serving the feed
-- **THEN** Enumerate same-user processes by executable path independently of LaunchAgent state and the listening socket. Check for a listener on `10.0.4.21:47210` separately and match its PID, UID and executable path to the expected companion. A verified same-user listener is manual when its PID differs from the GUI job's PID or the job is confirmed absent or stopped with no PID. Still report the automatic-start failure for a configured stopped job. A running manual or GUI process can be retrying USB with no listener. If the process query is inconclusive, report `UNKNOWN`.
+- **THEN** Enumerate same-user companion service processes by executable path independently of LaunchAgent state and the listening socket. Exclude the running diagnostic's PID and other invocations of the `doctor` subcommand. Check for a listener on `10.0.4.21:47210` separately and match its PID, UID and executable path to the expected companion. A verified same-user listener is manual when its PID differs from the GUI job's PID or the job is confirmed absent or stopped with no PID. Still report the automatic-start failure for a configured stopped job. A running manual or GUI process can be retrying USB with no listener. If the process query is inconclusive, report `UNKNOWN`.
 
 #### Scenario: Guide LaunchAgent and listener repair
 
@@ -78,6 +78,11 @@ Doctor SHALL distinguish the per-user LaunchAgent, the companion process and the
 
 - **WHEN** Plist and job absent, with a verified same-user manual listener
 - **THEN** Automatic start is informational. The manual launch gets no failure or reinstall instruction.
+
+#### Scenario: Doctor alone is not a companion service
+
+- **WHEN** the diagnostic itself is the only process matching the companion executable, with no configured plist or GUI job and no listener
+- **THEN** report no running companion service and suggest starting the installed companion. The diagnostic PID cannot satisfy the process or listener check.
 
 ### Requirement: Verified USB and bounded app inventory
 
@@ -112,7 +117,7 @@ Doctor SHALL verify the USB link to the Bar before any dependent firmware reques
 
 ### Requirement: Firmware versions and verified serving builds
 
-Doctor SHALL report firmware API and feed compatibility using evidence from the installed Bar app and the identified serving companion build.
+Doctor SHALL report firmware API compatibility and report whether a tested feed pairing can be identified from the installed Bar app and serving companion.
 
 #### Scenario: Compare installed app and firmware API
 
@@ -122,18 +127,23 @@ Doctor SHALL report firmware API and feed compatibility using evidence from the 
 #### Scenario: Identify compatible builds or report unknown
 
 - **WHEN** doctor evaluates feed compatibility
-- **THEN** The installed app identifier and version must map unambiguously to a catalog build and the serving process must map to an identified companion build previously tested with that app. Use verified installed release identity or an executable digest bound to that serving process. The invoked command's version or matching semver strings alone cannot establish the pair. If either build cannot be identified, report feed compatibility as `UNKNOWN`. The Mac binary, Bar package and firmware have independent version numbers.
+- **THEN** Identify the installed app and the serving process independently. Compare against a tested pairing when a verified release identity or a matching tested executable digest can be tied to the serving process. Fail a confirmed incompatibility. When both endpoints are identified and all other setup checks pass, absence of a tested pairing, including for source and Cargo builds, is informational and does not count as verified compatibility. Return `UNKNOWN` for unavailable or inconclusive required evidence such as an unreadable app version or an unattributed serving executable. Matching version strings from the independently versioned binaries and firmware do not establish a tested pairing.
+
+#### Scenario: Healthy source or Cargo install without a tested digest
+
+- **WHEN** a source or Cargo build has no verified release identity or tested digest, but the serving executable and installed app are identified, the app's firmware API minimum is met and the other setup checks pass, including verified inbound traffic
+- **THEN** report the absence of a tested pairing as informational and exit 0.
 
 #### Scenario: Guide version repair
 
 - **WHEN** version evidence shows a mismatch or remains unknown
-- **THEN** Update firmware when its API is too old. For a confirmed feed mismatch, update the Bar app from the catalog and the companion through its setup instructions. If the pair is unknown, open BusyMon and confirm fresh live readings.
+- **THEN** Update firmware when its API is too old. For a confirmed feed mismatch, update the Bar app from the catalog and the companion through its setup instructions. If setup evidence is inconclusive or a tested pair is unavailable, open BusyMon and confirm fresh live readings.
 
   Check inventory and version paths against the target firmware's `/openapi.yaml`. When endpoint evidence is insufficient, use the USB Apps tab and live readings as manual checks.
 
 #### Scenario: Old API or uncertain serving build
 
-- **WHEN** Known app requiring `27.12.0` with API `27.9.0`, app absent at API `27.9.0`, and a different, unidentified serving build at API `27.16.0`
+- **WHEN** Known app requiring `27.12.0` with API `27.9.0`, app absent at API `27.9.0`, and a serving executable that cannot be identified at API `27.16.0`
 - **THEN** The first two direct a firmware update before app installation. Feed compatibility is unknown in the third even if the invoked binary is the known build.
 
 ### Requirement: Firewall policy and observed inbound TCP
@@ -148,14 +158,19 @@ Doctor SHALL give firewall policy and observed inbound TCP reachability separate
 #### Scenario: Attribute inbound connectivity and guide repair
 
 - **WHEN** doctor checks the live USB connection
-- **THEN** Only an established TCP connection from `10.0.4.20` on `10.0.4.21:47210` owned by the verified serving PID passes observed inbound reachability. An empty snapshot or a socket owned by another process yields `UNKNOWN`.
+- **THEN** Sample inbound TCP for up to five seconds at intervals no longer than 100 ms, stopping on an established connection from `10.0.4.20` on `10.0.4.21:47210` owned by the verified serving PID. A match passes observed reachability. If the window ends with no match, including sockets seen only on another PID, or sampling is inconclusive, the result is `UNKNOWN`.
 
   Disable Block all incoming connections or allow the serving companion, as applicable, in System Settings → Network → Firewall → Options. For unknown reachability, open BusyMon with the companion running and confirm fresh readings replace DEMO or NO MAC.
 
 #### Scenario: Firewall policy and TCP evidence differ
 
 - **WHEN** Firewall blocks the serving executable, Block all is set with a per-app allow, and a permitted executable has no verified inbound socket or only one owned by a different PID
-- **THEN** The first two fail policy with the precise Firewall Options step. The final case passes policy and yields `UNKNOWN` for reachability, resulting in exit 2 if the other checks pass.
+- **THEN** The first two fail policy with the precise Firewall Options step. The final case passes policy and yields `UNKNOWN` for reachability after the observation window, resulting in exit 2 if the other checks pass.
+
+#### Scenario: Inbound traffic appears after an empty sample
+
+- **WHEN** the first sample is empty and the verified serving PID owns an established Bar connection during the observation window
+- **THEN** reachability passes and the diagnostic can exit 0 if other applicable checks pass.
 
 ### Requirement: Controls in the next catalog update
 
@@ -170,10 +185,10 @@ After the current submission is accepted, the next catalog update SHALL verify i
 
   ```yaml
   controls:
-  start: While readings are showing, press Start to toggle automatic page rotation. BusyMon remembers the choice.
-  encoder: Turn to switch pages. During ROTATE ON, turn clockwise to lengthen the interval, counterclockwise to shorten.
-  ok: Press OK to switch between DEMO and NO MAC.
-  back: Press Back to exit BusyMon. It reopens on the same page.
+    start: While readings are showing, press Start to toggle automatic page rotation. BusyMon remembers the choice.
+    encoder: Turn to switch pages. During ROTATE ON, turn clockwise to lengthen the interval, counterclockwise to shorten.
+    ok: Press OK to switch between DEMO and NO MAC.
+    back: Press Back to exit BusyMon. It reopens on the same page.
   ```
 
 #### Scenario: Verify the next catalog build
