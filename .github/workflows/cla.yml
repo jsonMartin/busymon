@@ -31,7 +31,7 @@ jobs:
           branch: 'main'
           remote-organization-name: 'jsonMartin'
           remote-repository-name: 'busymon-cla-signatures'
-          allowlist: 'jsonMartin,bot*,dependabot[bot],coderabbitai[bot],github-actions[bot]'
+          allowlist: 'jsonMartin,dependabot[bot],coderabbitai[bot],github-actions[bot]'
           lock-pullrequest-aftermerge: false
           custom-pr-sign-comment: 'I have read the BusyMon Individual Contributor License Agreement and I hereby sign it. I am at least 18, I am signing and contributing as an individual, not on behalf of any company, and I am submitting my own work. If I have an employer or school, it has given permission or waived its rights to my Contributions.'
           custom-notsigned-prcomment: |-
