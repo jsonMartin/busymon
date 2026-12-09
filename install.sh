@@ -228,21 +228,20 @@ EOF
   }
 
   wait_for_service() {
-    local expected="$1" job pid executable last_pid='' observations=0 attempt
+    local expected="$1" job pid executable first_pid='' observations=0 attempt
     for attempt in 1 2 3 4 5; do
       job="$(launchctl print "$domain/$label" 2>/dev/null || true)"
       pid="$(printf '%s\n' "$job" | awk '$1=="state" && $3=="running" {running=1} $1=="pid" && $3~/^[0-9]+$/ {pid=$3} END {if (running && pid) print pid}')"
-      executable=''
-      if [[ -n "$pid" ]]; then executable="$(/bin/ps -ww -p "$pid" -o comm= 2>/dev/null || true)"; fi
-      if [[ "$executable" == /* && "$executable" -ef "$expected" ]]; then
-        if [[ "$pid" != "$last_pid" ]]; then observations=0; fi
-        last_pid="$pid"
+      if [[ -n "$pid" ]]; then
+        [[ -z "$first_pid" || "$pid" == "$first_pid" ]] || return 1
+        executable="$(/bin/ps -ww -p "$pid" -o comm= 2>/dev/null)" || return 1
+        [[ "$executable" == /* && "$executable" -ef "$expected" ]] || return 1
+        first_pid="$pid"
         observations=$((observations + 1))
         # Three observations catch jobs that stop just after the first one-second retry.
         if [[ "$observations" -eq 3 ]]; then return 0; fi
-      else
-        last_pid=''
-        observations=0
+      elif [[ -n "$first_pid" ]]; then
+        return 1
       fi
       if [[ "$attempt" -lt 5 ]]; then sleep 1 || return 1; fi
     done

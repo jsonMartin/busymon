@@ -144,6 +144,10 @@ cat > "$test_dir/service-stubs/launchctl" <<'STUB'
 #!/bin/bash
 set -euo pipefail
 state="$BUSYMON_FIXTURE_DIR/service-state"
+start_restarting() {
+  printf '0\n' > "$state.polls"
+  printf '%s\n' restarting > "$state"
+}
 case "$1" in
   print)
     case "$(cat "$state")" in
@@ -156,20 +160,26 @@ case "$1" in
         else
           printf '%s\n' 'state = stopped'
         fi ;;
+      restarting)
+        pids=(40 41 42 42 42)
+        polls="$(cat "$state.polls")"
+        printf '%s\n' "$((polls + 1))" > "$state.polls"
+        printf '%s\n' 'state = running' "pid = ${pids[polls]:-42}" ;;
       exiting) printf '%s\n' 'state = stopped' ;;
       *) exit 1 ;;
     esac ;;
   bootout) printf '%s\n' unloaded > "$state" ;;
   bootstrap)
     if cmp -s "$BUSYMON_FIXTURE_BINARY" "$BUSYMON_FIXTURE_DIR/previous-binary"; then
-      if [[ "$BUSYMON_FIXTURE_SERVICE" == failed-restore ]]; then
-        printf '%s\n' exiting > "$state"
-      else
-        printf '%s\n' running > "$state"
-      fi
+      case "$BUSYMON_FIXTURE_SERVICE" in
+        failed-restore) printf '%s\n' exiting > "$state" ;;
+        restarting-restore) start_restarting ;;
+        *) printf '%s\n' running > "$state" ;;
+      esac
     else
       case "$BUSYMON_FIXTURE_SERVICE" in
         exiting|wrong-executable) printf '%s\n' "$BUSYMON_FIXTURE_SERVICE" > "$state" ;;
+        restarting) start_restarting ;;
         short-lived)
           printf '0\n' > "$state.polls"
           printf '%s\n' short-lived > "$state" ;;
@@ -181,7 +191,10 @@ esac
 STUB
 cat > "$test_dir/service-stubs/ps" <<'STUB'
 #!/bin/bash
-[[ "$*" == '-ww -p 42 -o comm=' ]] || exit 99
+case "$*" in
+  '-ww -p 40 -o comm='|'-ww -p 41 -o comm='|'-ww -p 42 -o comm=') ;;
+  *) exit 99 ;;
+esac
 if [[ "$(cat "$BUSYMON_FIXTURE_DIR/service-state")" == wrong-executable ]]; then
   printf '%s/previous-binary\n' "$BUSYMON_FIXTURE_DIR"
 else
@@ -196,22 +209,27 @@ cp "$test_dir/previous-binary" "$binary"
 /usr/bin/plutil -create xml1 "$service_plist"
 /usr/libexec/PlistBuddy -c 'Add :ProgramArguments array' -c "Add :ProgramArguments:0 string '$binary'" "$service_plist"
 expected="$(/usr/bin/shasum -a 256 "$binary" "$service_plist")"
-for state in bootstrap-failure exiting wrong-executable short-lived failed-restore; do
+for state in bootstrap-failure exiting wrong-executable short-lived restarting failed-restore restarting-restore; do
   printf '%s\n' running > "$test_dir/service-state"
   (
     unset BUSYMON_LAUNCH_AGENTS_DIR
     export HOME="$test_dir/service-home" PATH="$test_dir/service-stubs:$PATH"
     export BUSYMON_FIXTURE_SERVICE="$state"
-    if [[ "$state" == failed-restore ]]; then
+    if [[ "$state" == *-restore ]]; then
       assert_failure 'Could not restore all BusyMon state' "${staged[@]}"
     else
       assert_failure 'did not' "${staged[@]}"
     fi
   )
   [[ "$(/usr/bin/shasum -a 256 "$binary" "$service_plist")" == "$expected" ]]
-  if [[ "$state" == failed-restore ]]; then
-    [[ "$(cat "$test_dir/service-state")" == exiting ]]
-    printf '%s\n' 'PASS: a restored job that stays stopped is reported as a failed rollback.'
+  if [[ "$state" == *-restore ]]; then
+    if [[ "$state" == failed-restore ]]; then
+      [[ "$(cat "$test_dir/service-state")" == exiting ]]
+    else
+      [[ "$(cat "$test_dir/service-state")" == restarting ]]
+      [[ "$(cat "$test_dir/service-state.polls")" == 2 ]]
+    fi
+    printf 'PASS: %s is reported as a failed rollback.\n' "$state"
   else
     [[ "$(cat "$test_dir/service-state")" == running ]]
     printf 'PASS: %s restores both prior files and the running job.\n' "$state"

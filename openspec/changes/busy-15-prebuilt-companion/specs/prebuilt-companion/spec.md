@@ -141,7 +141,7 @@ Installation SHALL preserve the per-user prefix and LaunchAgent lifecycle and pr
 #### Scenario: Rollback
 
 - **WHEN** bootstrap fails, the running PID belongs to a different executable, or the replacement exits after one second or restarts
-- **THEN** fail and restore the prior binary digest and plist. If previously loaded, verify the restored executable and running PID using the same observation window. A failed recovery reports a warning and exits nonzero even when bootstrap returned success.
+- **THEN** Test with distinct old and new binaries. Fail and restore the prior binary digest and plist. If previously loaded, verify the restored executable and running PID over the same observation window. In either check, a changed or missing PID after the first running observation fails immediately. Failed recovery warns and exits nonzero even if bootstrap succeeded.
 
 #### Scenario: Contention across temporary directories
 
