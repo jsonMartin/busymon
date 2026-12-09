@@ -1,4 +1,5 @@
 use std::error::Error;
+use std::fmt;
 use std::net::Ipv4Addr;
 use std::process::Command;
 use std::time::Duration;
@@ -21,16 +22,40 @@ pub struct Link {
     index: u32,
 }
 
-pub fn local_link() -> Result<Link, Box<dyn Error>> {
-    let mut matches = getifaddrs()?.filter(|entry| {
-        entry
-            .address
-            .and_then(|addr| addr.as_sockaddr_in().map(|ip| ip.ip()))
-            == Some(HOST)
-    });
-    let entry = matches.next().ok_or("USB host address is unavailable")?;
+#[derive(Debug)]
+pub enum LinkError {
+    Absent(&'static str),
+    Ambiguous,
+    Mismatch(&'static str),
+    Unknown(Box<dyn Error>),
+}
+
+impl fmt::Display for LinkError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Absent(message) | Self::Mismatch(message) => f.write_str(message),
+            Self::Ambiguous => f.write_str("USB host address is ambiguous"),
+            Self::Unknown(error) => error.fmt(f),
+        }
+    }
+}
+
+impl Error for LinkError {}
+
+pub fn local_link() -> Result<Link, LinkError> {
+    let mut matches = getifaddrs()
+        .map_err(|error| LinkError::Unknown(error.into()))?
+        .filter(|entry| {
+            entry
+                .address
+                .and_then(|addr| addr.as_sockaddr_in().map(|ip| ip.ip()))
+                == Some(HOST)
+        });
+    let entry = matches
+        .next()
+        .ok_or(LinkError::Absent("USB host address is unavailable"))?;
     if matches.next().is_some() {
-        return Err("USB host address is ambiguous".into());
+        return Err(LinkError::Ambiguous);
     }
     if !entry
         .flags
@@ -40,10 +65,13 @@ pub fn local_link() -> Result<Link, Box<dyn Error>> {
             .and_then(|addr| addr.as_sockaddr_in().map(|ip| ip.ip()))
             != Some(MASK)
     {
-        return Err("USB host interface is unavailable or has the wrong netmask".into());
+        return Err(LinkError::Absent(
+            "USB host interface is unavailable or has the wrong netmask",
+        ));
     }
     Ok(Link {
-        index: if_nametoindex(entry.interface_name.as_str())?,
+        index: if_nametoindex(entry.interface_name.as_str())
+            .map_err(|error| LinkError::Unknown(error.into()))?,
         name: entry.interface_name,
     })
 }
@@ -67,16 +95,41 @@ impl Link {
         Ok(())
     }
 
-    pub fn verify_bar(&self) -> Result<(), Box<dyn Error>> {
-        let transport: Transport = self.get("/api/transport")?;
-        if transport.kind != "usb" {
-            return Err("Bar did not report USB transport".into());
+    pub fn verify_bar(&self) -> Result<(), LinkError> {
+        self.verify_bar_with(&mut SystemUsb)
+    }
+
+    pub(crate) fn verify_bar_with(&self, probe: &mut impl UsbProbe) -> Result<(), LinkError> {
+        let transport: Transport = get_json(probe, self, "/api/transport", MAX_RESPONSE_SIZE)?;
+        match transport.kind.as_str() {
+            "usb" => {}
+            "wifi" => return Err(LinkError::Mismatch("Bar did not report USB transport")),
+            _ => {
+                return Err(LinkError::Unknown(
+                    "Bar returned an unrecognized transport".into(),
+                ));
+            }
         }
-        let device: Device = self.get("/api/status/device")?;
-        if !self.interface_mac()?.eq_ignore_ascii_case(&device.usb_mac) {
-            return Err("Bar USB MAC differs from the host interface MAC".into());
+        let device: Device = get_json(probe, self, "/api/status/device", MAX_RESPONSE_SIZE)?;
+        let bar_mac = verified_mac(&device.usb_mac)?;
+        let host_mac = verified_mac(&probe.interface_mac(self).map_err(LinkError::Unknown)?)?;
+        if host_mac != bar_mac {
+            return Err(LinkError::Mismatch(
+                "Bar USB MAC differs from the host interface MAC",
+            ));
         }
-        self.confirm_local()
+        if probe.local_link()? != *self {
+            return Err(LinkError::Unknown("USB host interface changed".into()));
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture() -> Self {
+        Self {
+            name: "en0".into(),
+            index: 1,
+        }
     }
 
     fn interface_mac(&self) -> Result<String, Box<dyn Error>> {
@@ -100,7 +153,7 @@ impl Link {
         }
     }
 
-    fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, Box<dyn Error>> {
+    fn get(&self, path: &str, limit: usize) -> Result<Vec<u8>, Box<dyn Error>> {
         let url = format!("http://{BAR}{path}");
         let mut request = Easy::new();
         request.url(&url)?;
@@ -108,12 +161,12 @@ impl Link {
         request.noproxy("*")?;
         request.follow_location(false)?;
         request.timeout(PROBE_TIMEOUT)?;
-        request.max_filesize(MAX_RESPONSE_SIZE as u64)?;
+        request.max_filesize(limit as u64)?;
         let mut body = Vec::new();
         {
             let mut transfer = request.transfer();
             transfer.write_function(|chunk| {
-                if body.len() + chunk.len() > MAX_RESPONSE_SIZE {
+                if body.len() + chunk.len() > limit {
                     return Ok(0);
                 }
                 body.extend_from_slice(chunk);
@@ -126,9 +179,64 @@ impl Link {
         if request.response_code()? != 200 {
             return Err(format!("Bar probe did not return 200 for {path}").into());
         }
-        serde_json::from_slice(&body)
-            .map_err(|_| format!("Bar probe had an invalid response for {path}").into())
+        Ok(body)
     }
+}
+
+fn verified_mac(value: &str) -> Result<[u8; 6], LinkError> {
+    let invalid = || LinkError::Unknown("USB identity contained an invalid MAC address".into());
+    let mut fields = value.split(':');
+    let mut address = [0; 6];
+    for octet in &mut address {
+        let field = fields
+            .next()
+            .filter(|part| part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            .ok_or_else(invalid)?;
+        *octet = u8::from_str_radix(field, 16).map_err(|_| invalid())?;
+    }
+    if fields.next().is_some() {
+        return Err(invalid());
+    }
+    Ok(address)
+}
+
+pub(crate) trait UsbProbe {
+    fn local_link(&mut self) -> Result<Link, LinkError>;
+    fn interface_mac(&mut self, link: &Link) -> Result<String, Box<dyn Error>>;
+    fn get(&mut self, link: &Link, path: &str, limit: usize) -> Result<Vec<u8>, Box<dyn Error>>;
+}
+
+pub(crate) struct SystemUsb;
+
+impl UsbProbe for SystemUsb {
+    fn local_link(&mut self) -> Result<Link, LinkError> {
+        local_link()
+    }
+
+    fn interface_mac(&mut self, link: &Link) -> Result<String, Box<dyn Error>> {
+        link.interface_mac()
+    }
+
+    fn get(&mut self, link: &Link, path: &str, limit: usize) -> Result<Vec<u8>, Box<dyn Error>> {
+        link.get(path, limit)
+    }
+}
+
+pub(crate) fn get_json<T: DeserializeOwned>(
+    probe: &mut impl UsbProbe,
+    link: &Link,
+    path: &str,
+    limit: usize,
+) -> Result<T, LinkError> {
+    let body = probe.get(link, path, limit).map_err(LinkError::Unknown)?;
+    if body.len() > limit {
+        return Err(LinkError::Unknown(
+            format!("Bar response is too large for {path}").into(),
+        ));
+    }
+    serde_json::from_slice(&body).map_err(|_| {
+        LinkError::Unknown(format!("Bar probe had an invalid response for {path}").into())
+    })
 }
 
 #[cfg(test)]

@@ -27,6 +27,9 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - name: Verify the source installer
+        working-directory: .
+        run: bash tools/test-install.sh
 
   bar:
     name: Bar app
@@ -44,3 +47,4 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun run typecheck
       - run: bun test
+      - run: bun run build
