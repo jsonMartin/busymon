@@ -172,7 +172,7 @@ The alert outputs SHALL pass focused physical Bar verification on the target fir
 
 Regular Bar app installs and updates SHALL use the BUSY Bar Apps Catalog. Building, USB development installs and uploading development packages remain in CONTRIBUTING.md. The current catalog submission remains untouched.
 
-#### Scenario: Future catalog update
+#### Scenario: Catalog alert copy and screenshots
 
 - **WHEN** the catalog description or screenshots are updated
 - **THEN** describe the sustained crossing that blinks the front LEDs and say the chime plays only when enabled. New screenshots come from the build at the entry's pinned `commit_sha`.
