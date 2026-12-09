@@ -7,7 +7,7 @@ The release SHALL provide a signed, notarized Apple Silicon companion for macOS 
 #### Scenario: Define and package the release
 
 - **WHEN** a companion release is prepared
-- **THEN** Use the existing `companion-vX.Y.Z` tag namespace. The prebuilt minimum is Apple Silicon on macOS 15. The current public setup gives no macOS minimum. Keep the explicit source path available on older Apple Silicon macOS versions where it works today. The release tag, the package version in `companion/Cargo.toml`, signed `CFBundleShortVersionString` and the binary's `--version` output must agree. Embed the version in `__TEXT,__info_plist` before signing so the installer can read it through the code-signing requirement without executing the candidate. `busymon-companion --version` prints `busymon-companion X.Y.Z` and exits before starting the sampler or listener.
+- **THEN** Use `companion-vX.Y.Z`. Prebuilt requires Apple Silicon macOS 15 or newer. Keep explicit source installs on older Apple Silicon macOS versions where supported today. The tag, `companion/Cargo.toml` version, signed `CFBundleShortVersionString` and binary `--version` must agree. Embed the version in `__TEXT,__info_plist` before signing for verification without execution. `busymon-companion --version` prints `busymon-companion X.Y.Z` and exits before sampling or listening.
 
 #### Scenario: Publish the exact asset pair
 
@@ -97,7 +97,7 @@ Before executing the candidate or changing a live file, the installer SHALL requ
 #### Scenario: Invalid identity or missing pin
 
 - **WHEN** the verified signature belongs to a different Team, the candidate is unsigned, or the compiled-in Team ID is a placeholder
-- **THEN** reject before executing or changing live state. A placeholder fails even before download.
+- **THEN** reject before executing or changing live state. A placeholder exits nonzero before download, including in a prebuilt dry run.
 
 #### Scenario: Installer rejection
 
@@ -111,12 +111,12 @@ Installation SHALL preserve the per-user prefix and LaunchAgent lifecycle and pr
 #### Scenario: Activate verified bytes with rollback
 
 - **WHEN** a verified prebuilt candidate is ready to install
-- **THEN** Complete validation before stopping the prior LaunchAgent or touching live files. Stage the verified bytes beside `<prefix>/bin/busymon-companion` and replace it by atomic rename. Serialize changes to the per-user LaunchAgent across install and uninstall. For automatic start, check that the expected target reaches and maintains running state over a bounded startup check after `bootstrap`. A loaded job that exits or repeatedly restarts fails. If applying the install or reaching the requested launch state fails, restore the previous binary, plist and loaded state where applicable and report any restoration failure. Clean up temporary files on success or failure.
+- **THEN** Finish verification before stopping the LaunchAgent or writing live files. Stage beside `<prefix>/bin/busymon-companion` and atomically rename. Serialize install and uninstall with a per-user LaunchAgent lock independent of `TMPDIR`. On contention, explain when and how to remove a leftover empty lock. After `bootstrap`, require the installed executable and same running PID at three consecutive observations one second apart, with at most five attempts. Restore the prior binary, plist and loaded state on failure, and clean up temporary files.
 
 #### Scenario: Preserve per-user lifecycle
 
 - **WHEN** the installer is run for a selected prefix
-- **THEN** The default prefix remains `~/.local`. The LaunchAgent remains `io.github.jsonmartin.busymon-companion` in `~/Library/LaunchAgents`, with the selected binary as `ProgramArguments[0]`, `RunAtLoad` and `KeepAlive`. Preserve the `BUSYMON_LAUNCH_AGENTS_DIR` test override and its write-without-loading behavior. Resolve the install location before comparing the selected prefix with `ProgramArguments[0]`, including equivalent paths to the same directory. `--no-autostart` removes the managed plist and unloads its job only if the plist points to the selected binary. `--uninstall --prefix DIR` unloads and removes the matching agent and removes the selected binary without downloading anything or requiring Cargo, including when upgrading from or removing an older Cargo-installed copy. Leave legacy Cargo bookkeeping and the Rust toolchain alone. `--dry-run` shows the selected tag and planned file and service actions without network requests, toolchain activity, file writes or `launchctl` calls. Repeating an install or uninstall is safe.
+- **THEN** Keep `~/.local` and `io.github.jsonmartin.busymon-companion` in `~/Library/LaunchAgents` with the selected binary as `ProgramArguments[0]`, `RunAtLoad` and `KeepAlive`. Keep the `BUSYMON_LAUNCH_AGENTS_DIR` write-without-loading override. Resolve equivalent paths before matching the selected binary to the plist. `--no-autostart` and `--uninstall --prefix DIR` unload and remove only a matching agent. Uninstall removes the selected binary, including legacy Cargo builds, without downloads, Cargo, or changes to Cargo bookkeeping or Rust. Dry runs report the tag and planned actions without network, toolchain, writes or `launchctl`. Installs and uninstalls are repeatable.
 
 #### Scenario: Preserve explicit source installation
 
@@ -140,8 +140,13 @@ Installation SHALL preserve the per-user prefix and LaunchAgent lifecycle and pr
 
 #### Scenario: Rollback
 
-- **WHEN** loading fails or the replacement does not stay running
-- **THEN** Test with distinct old and new executables. Force `bootstrap` to fail, then separately let `bootstrap` succeed and the new job exit or restart. Both failures restore the prior binary digest, plist and running job.
+- **WHEN** bootstrap fails, the running PID belongs to a different executable, or the replacement exits after one second or restarts
+- **THEN** fail and restore the prior binary digest and plist. If previously loaded, verify the restored executable and running PID using the same observation window. A failed recovery reports a warning and exits nonzero even when bootstrap returned success.
+
+#### Scenario: Contention across temporary directories
+
+- **WHEN** the per-user lock is held and another install or uninstall uses a different `TMPDIR`
+- **THEN** reject the operation before changing installed state and print the leftover-lock recovery hint.
 
 ### Requirement: Exact-artifact acceptance and catalog boundary
 

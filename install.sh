@@ -84,10 +84,23 @@ main() {
     if command -v trash >/dev/null; then run trash "$1"; else run unlink "$1"; fi
   }
 
+  acquire_lifecycle_lock() {
+    local user_dir requested_lock
+    user_dir="$(/usr/bin/getconf DARWIN_USER_DIR)" || fail 'Could not locate the macOS user directory for the BusyMon install lock.'
+    requested_lock="${user_dir%/}/$label.$EUID.lock"
+    if ! mkdir -- "$requested_lock"; then
+      if [[ -d "$requested_lock" ]]; then
+        printf '%s\n' 'If no BusyMon install or uninstall is running, remove the empty lock with:' >&2
+        show rmdir -- "$requested_lock" >&2
+      fi
+      fail 'Could not acquire the BusyMon install lock.'
+    fi
+    lock="$requested_lock"
+  }
+
   lock_lifecycle() {
     [[ "$dry_run" == no ]] || return 0
-    lock="${TMPDIR:-/tmp}/$label.$EUID.lock"
-    mkdir -- "$lock" || fail 'Another BusyMon install or uninstall is in progress.'
+    acquire_lifecycle_lock
     trap 'rmdir -- "$lock"' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
@@ -215,13 +228,23 @@ EOF
   }
 
   wait_for_service() {
-    local job pid previous='' attempt
+    local expected="$1" job pid executable last_pid='' observations=0 attempt
     for attempt in 1 2 3 4 5; do
       job="$(launchctl print "$domain/$label" 2>/dev/null || true)"
       pid="$(printf '%s\n' "$job" | awk '$1=="state" && $3=="running" {running=1} $1=="pid" && $3~/^[0-9]+$/ {pid=$3} END {if (running && pid) print pid}')"
-      if [[ -n "$pid" && "$pid" == "$previous" ]]; then return 0; fi
-      previous="$pid"
-      if [[ "$attempt" -lt 5 ]]; then sleep 1; fi
+      executable=''
+      if [[ -n "$pid" ]]; then executable="$(/bin/ps -ww -p "$pid" -o comm= 2>/dev/null || true)"; fi
+      if [[ "$executable" == /* && "$executable" -ef "$expected" ]]; then
+        if [[ "$pid" != "$last_pid" ]]; then observations=0; fi
+        last_pid="$pid"
+        observations=$((observations + 1))
+        # Three observations catch jobs that stop just after the first one-second retry.
+        if [[ "$observations" -eq 3 ]]; then return 0; fi
+      else
+        last_pid=''
+        observations=0
+      fi
+      if [[ "$attempt" -lt 5 ]]; then sleep 1 || return 1; fi
     done
     return 1
   }
@@ -237,14 +260,16 @@ EOF
         --max-filesize "$max_bytes" "$release_url/${path##*/}" | /usr/bin/head -c "$((max_bytes + 1))" > "$path" &&
         [[ "$(wc -c < "$path")" -le "$max_bytes" ]]
     }
-    download_asset "$archive" 17825792 && download_asset "$manifest" 256 ||
+    if ! download_asset "$archive" 17825792 || ! download_asset "$manifest" 256; then
       fail "$build_tag: release download failed or exceeded its size limit."
+    fi
     hash="$(/usr/bin/shasum -a 256 < "$archive")"
     printf '%s  %s\n' "${hash%% *}" "${archive##*/}" | /usr/bin/cmp -s - "$manifest" ||
       fail "$build_tag: release checksum mismatch."
-    /usr/bin/unzip -Z -1 "$archive" | /usr/bin/cmp -s - <(printf '%s\n' "$name") &&
-      /usr/bin/unzip -Z -l "$archive" | awk -v name="$name" '$1 ~ /^-/ && $NF == name {regular++} END {exit regular != 1}' ||
+    if ! /usr/bin/unzip -Z -1 "$archive" | /usr/bin/cmp -s - <(printf '%s\n' "$name") ||
+       ! /usr/bin/unzip -Z -l "$archive" | awk -v name="$name" '$1 ~ /^-/ && $NF == name {regular++} END {exit regular != 1}'; then
       fail "$build_tag: expected one regular $name ZIP entry."
+    fi
     candidate="$download_dir/$name"
     /usr/bin/unzip -p "$archive" "$name" | /usr/bin/head -c "$((max_binary_bytes + 1))" > "$candidate" &&
       [[ "$(wc -c < "$candidate")" -le "$max_binary_bytes" ]] ||
@@ -275,7 +300,9 @@ EOF
       elif [[ -f "$startup" ]]; then
         unlink "$startup" || failed=yes
       fi
-      if [[ "$was_loaded" == yes ]]; then bootstrap_startup || failed=yes; fi
+      if [[ "$was_loaded" == yes ]]; then
+        if ! bootstrap_startup || ! wait_for_service "$previous_program"; then failed=yes; fi
+      fi
       if [[ "$failed" == yes ]]; then
         printf 'Could not restore all BusyMon state. Recovery copies, if present: %s %s\n' "$previous_binary" "$previous_plist" >&2
       fi
@@ -290,33 +317,32 @@ EOF
     done
     rmdir -- "$download_dir"
     if [[ -n "$lock" ]]; then rmdir -- "$lock"; fi
+    [[ "$failed" == no ]]
   }
 
   install_prebuilt() {
     release_version="${tag#companion-v}"
     release_url="https://github.com/jsonMartin/busymon/releases/download/$tag"
+    # The trust anchor belongs to the reviewed installer, outside the downloaded bytes.
+    local -r team_id='TEAMID_PLACEHOLDER'
+    [[ "$team_id" =~ ^[A-Z0-9]{10}$ ]] || fail "$tag: the Apple Team ID pin is missing."
     if [[ "$dry_run" == yes ]]; then
       printf 'Selected prebuilt companion release: %s\n' "$tag"
       printf '%s\n' 'Would download the exact ZIP and checksum, verify Apple signing, signed version and notarization, then replace the companion.'
       activate_startup
       return
     fi
-    # The trust anchor belongs to the reviewed installer, outside the downloaded bytes.
-    local -r team_id='TEAMID_PLACEHOLDER'
-    [[ "$team_id" =~ ^[A-Z0-9]{10}$ ]] || fail "$tag: the Apple Team ID pin is missing."
     local major
     major="$(/usr/bin/sw_vers -productVersion)"
     major="${major%%.*}"
     [[ "$major" =~ ^[0-9]+$ && "$major" -ge 15 ]] || fail "$tag: prebuilt installation requires macOS 15 or newer."
-    staged='' previous_binary='' previous_plist='' changed=no was_loaded=no lock=''
+    staged='' previous_binary='' previous_plist='' previous_program='' changed=no was_loaded=no lock=''
     download_dir="$(mktemp -d "${TMPDIR:-/tmp}/busymon-prebuilt.XXXXXX")"
-    trap 'cleanup_prebuilt "$?"' EXIT
+    trap 'cleanup_prebuilt "$?" || exit 1' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
     verify_release "$tag"
-    lifecycle_lock="${TMPDIR:-/tmp}/$label.$EUID.lock"
-    mkdir -- "$lifecycle_lock" || fail 'Another BusyMon install or uninstall is in progress.'
-    lock="$lifecycle_lock"
+    acquire_lifecycle_lock
     [[ ! -d "$binary" && ! -d "$startup" ]] || fail "$tag: expected file paths for the companion and LaunchAgent."
     [[ ! -L "$binary" && ! -L "$startup" ]] || fail "$tag: companion and LaunchAgent paths must not be symlinks."
     if [[ -f "$binary" ]]; then
@@ -329,6 +355,8 @@ EOF
     fi
     if [[ ! "${BUSYMON_LAUNCH_AGENTS_DIR+x}" ]] && launchctl print "$domain/$label" >/dev/null 2>&1; then
       [[ -f "$startup" ]] || fail "$tag: the loaded LaunchAgent has no plist to restore."
+      previous_program="$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$startup" 2>/dev/null)" ||
+        fail "$tag: the loaded LaunchAgent has no executable path to restore."
       was_loaded=yes
     fi
     mkdir -p -- "$bin_dir"
@@ -338,7 +366,7 @@ EOF
     mv -f -- "$staged" "$binary"
     activate_startup
     if [[ "$autostart" == yes && ! "${BUSYMON_LAUNCH_AGENTS_DIR+x}" ]]; then
-      wait_for_service || fail "$tag: the LaunchAgent did not stay running."
+      wait_for_service "$binary" || fail "$tag: the LaunchAgent did not keep the installed companion running."
     fi
   }
 

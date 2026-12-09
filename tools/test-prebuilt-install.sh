@@ -11,7 +11,8 @@ export TMPDIR="$test_dir"
 export PATH="$test_dir/stubs:$PATH"
 export BUSYMON_LAUNCH_AGENTS_DIR="$test_dir/LaunchAgents"
 export BUSYMON_FIXTURE_DIR="$test_dir"
-export BUSYMON_FIXTURE_TEAM="$(printf 'TESTTEAM%02d' 42)"
+BUSYMON_FIXTURE_TEAM="$(printf 'TESTTEAM%02d' 42)"
+export BUSYMON_FIXTURE_TEAM
 export BUSYMON_FIXTURE_VERSION=1.2.3
 tag="companion-v$BUSYMON_FIXTURE_VERSION"
 prefix="$test_dir/install with space"
@@ -65,35 +66,56 @@ printf '\317\372\355\376\014\000\000\001\000\000\000\000\002\000\000\000\000\000
   /usr/bin/shasum -a 256 "$zip" > "$zip.sha256"
 )
 
-production=(/bin/bash "$repo/install.sh" --prefix "$prefix")
-args=(--ref "refs/tags/$tag")
-assert_failure() {
-  local expected="$1" output
-  shift
-  if output="$("$@" 2>&1)"; then
-    printf 'Expected failure containing %s\n' "$expected" >&2
-    return 1
-  fi
-  [[ "$output" == *"$expected"* ]] || { printf '%s\n' "$output" >&2; return 1; }
-  printf 'PASS: %s\n' "$expected"
+mkdir "$test_dir/user-dir" "$test_dir/other-tmp"
+cat > "$test_dir/stubs/getconf" <<'STUB'
+#!/bin/bash
+[[ "$1" == DARWIN_USER_DIR ]] || exit 99
+printf '%s/user-dir/\n' "$BUSYMON_FIXTURE_DIR"
+STUB
+chmod +x "$test_dir/stubs/getconf"
+
+fixture_installer() {
+  sed -E -e "s|^([[:blank:]]*local -r team_id=).*|\\1'$1'|" \
+    -e 's|/usr/bin/codesign|codesign|' -e 's|/usr/bin/getconf|getconf|' -e 's|/bin/ps|ps|' \
+    "$repo/install.sh" > "$2"
 }
 
-plan="$("${production[@]}" "${args[@]}" --dry-run)"
-printf '%s\n' "$plan"
-[[ "$plan" == *"$tag"* && "$plan" == *'verify Apple signing'* && "$plan" == *"$plist"* ]]
-assert_failure 'the Apple Team ID pin is missing' "${production[@]}" "${args[@]}"
-[[ ! -e "$test_dir/downloads" && ! -e "$prefix" && ! -e "$plist" ]]
-printf '%s\n' 'PASS: dry-run and an invalid pin leave downloads and live state untouched.'
+fixture_installer '' "$test_dir/missing-pin.sh"
+fixture_installer "$BUSYMON_FIXTURE_TEAM" "$test_dir/install.sh"
+missing=(/bin/bash "$test_dir/missing-pin.sh" --prefix "$prefix")
+fixture=(/bin/bash "$test_dir/install.sh" --prefix "$prefix")
+args=(--ref "refs/tags/$tag")
+assert_failure() {
+  local expected="$1" output status=0
+  shift
+  output="$("$@" 2>&1)" || status=$?
+  if [[ "$status" -ne 1 || "$output" != *"$expected"* ]]; then
+    printf 'Expected exit 1 containing %s; got exit %s:\n%s\n' "$expected" "$status" "$output" >&2
+    return 1
+  fi
+  printf 'PASS: exit %s: %s\n' "$status" "$expected"
+}
 
-# Only the disposable installer copy uses the fixture pin and verifier.
-sed -e "s/TEAMID_PLACEHOLDER/$BUSYMON_FIXTURE_TEAM/" -e 's|/usr/bin/codesign|codesign|' \
-  "$repo/install.sh" > "$test_dir/install.sh"
-staged=(/bin/bash "$test_dir/install.sh" --prefix "$prefix" "${args[@]}")
+staged=("${fixture[@]}" "${args[@]}")
+assert_failure 'the Apple Team ID pin is missing' "${missing[@]}" "${args[@]}" --dry-run
+assert_failure 'the Apple Team ID pin is missing' "${missing[@]}" "${args[@]}"
+plan="$("${staged[@]}" --dry-run)"
+[[ "$plan" == *"$tag"* && "$plan" == *'verify Apple signing'* && "$plan" == *"$plist"* ]]
+[[ ! -e "$test_dir/downloads" && ! -e "$prefix" && ! -e "$plist" ]]
+printf '%s\n' 'PASS: valid-pin dry-run and missing-pin rejection make no live changes.'
+
+lock="$test_dir/user-dir/io.github.jsonmartin.busymon-companion.$EUID.lock"
+mkdir "$lock"
+TMPDIR="$test_dir/other-tmp" assert_failure 'If no BusyMon install or uninstall is running' "${fixture[@]}" --uninstall
+TMPDIR="$test_dir/other-tmp" assert_failure 'If no BusyMon install or uninstall is running' "${staged[@]}"
+[[ -d "$lock" && ! -e "$prefix" && ! -e "$plist" ]]
+rmdir -- "$lock"
+printf '%s\n' 'PASS: the same held lock blocks installs and uninstalls across TMPDIR values.'
 
 "${staged[@]}"
 cmp -s "$binary" "$test_dir/assets/busymon-companion"
 [[ -x "$binary" && -f "$plist" ]]
-[[ "$(wc -l < "$test_dir/downloads")" -eq 2 && "$(wc -l < "$test_dir/verifications")" -eq 1 ]]
+[[ "$(wc -l < "$test_dir/verifications")" -eq 2 ]]
 /usr/bin/plutil -lint "$plist"
 printf '%s\n' 'PASS: matching signer, signed version and notarization accepted by the fixture verifier.'
 
@@ -109,7 +131,7 @@ BUSYMON_FIXTURE_TEAM='' \
 [[ "$(/usr/bin/shasum -a 256 "$binary" "$plist")" == "$expected" ]]
 printf '%s\n' 'PASS: unsigned fixture leaves the installed binary and plist untouched.'
 
-"${production[@]}" --uninstall
+"${fixture[@]}" --uninstall
 [[ ! -e "$binary" && ! -e "$plist" && ! -e "$test_dir/unexpected" ]]
 printf '%s\n' 'PASS: uninstall and all prebuilt cases use neither the toolchain nor launchctl in the test override.'
 
@@ -125,38 +147,73 @@ state="$BUSYMON_FIXTURE_DIR/service-state"
 case "$1" in
   print)
     case "$(cat "$state")" in
-      running) printf '%s\n' 'state = running' 'pid = 42' ;;
+      running|wrong-executable) printf '%s\n' 'state = running' 'pid = 42' ;;
+      short-lived)
+        polls="$(cat "$state.polls")"
+        printf '%s\n' "$((polls + 1))" > "$state.polls"
+        if [[ "$polls" -lt 2 ]]; then
+          printf '%s\n' 'state = running' 'pid = 42'
+        else
+          printf '%s\n' 'state = stopped'
+        fi ;;
       exiting) printf '%s\n' 'state = stopped' ;;
       *) exit 1 ;;
     esac ;;
   bootout) printf '%s\n' unloaded > "$state" ;;
   bootstrap)
     if cmp -s "$BUSYMON_FIXTURE_BINARY" "$BUSYMON_FIXTURE_DIR/previous-binary"; then
-      printf '%s\n' running > "$state"
-    elif [[ "$BUSYMON_FIXTURE_SERVICE" == exiting ]]; then
-      printf '%s\n' exiting > "$state"
+      if [[ "$BUSYMON_FIXTURE_SERVICE" == failed-restore ]]; then
+        printf '%s\n' exiting > "$state"
+      else
+        printf '%s\n' running > "$state"
+      fi
     else
-      exit 1
+      case "$BUSYMON_FIXTURE_SERVICE" in
+        exiting|wrong-executable) printf '%s\n' "$BUSYMON_FIXTURE_SERVICE" > "$state" ;;
+        short-lived)
+          printf '0\n' > "$state.polls"
+          printf '%s\n' short-lived > "$state" ;;
+        *) exit 1 ;;
+      esac
     fi ;;
   *) exit 99 ;;
 esac
 STUB
-chmod +x "$test_dir/service-stubs/launchctl"
+cat > "$test_dir/service-stubs/ps" <<'STUB'
+#!/bin/bash
+[[ "$*" == '-ww -p 42 -o comm=' ]] || exit 99
+if [[ "$(cat "$BUSYMON_FIXTURE_DIR/service-state")" == wrong-executable ]]; then
+  printf '%s/previous-binary\n' "$BUSYMON_FIXTURE_DIR"
+else
+  printf '%s\n' "$BUSYMON_FIXTURE_BINARY"
+fi
+STUB
+chmod +x "$test_dir/service-stubs/launchctl" "$test_dir/service-stubs/ps"
 ln -s /usr/bin/true "$test_dir/service-stubs/sleep"
 mkdir -p "${binary%/*}"
 printf '%s\n' 'previous binary' > "$test_dir/previous-binary"
 cp "$test_dir/previous-binary" "$binary"
-printf '%s\n' 'previous LaunchAgent contents' > "$service_plist"
+/usr/bin/plutil -create xml1 "$service_plist"
+/usr/libexec/PlistBuddy -c 'Add :ProgramArguments array' -c "Add :ProgramArguments:0 string '$binary'" "$service_plist"
 expected="$(/usr/bin/shasum -a 256 "$binary" "$service_plist")"
-for state in bootstrap-failure exiting; do
+for state in bootstrap-failure exiting wrong-executable short-lived failed-restore; do
   printf '%s\n' running > "$test_dir/service-state"
   (
     unset BUSYMON_LAUNCH_AGENTS_DIR
     export HOME="$test_dir/service-home" PATH="$test_dir/service-stubs:$PATH"
     export BUSYMON_FIXTURE_SERVICE="$state"
-    assert_failure 'did not' "${staged[@]}"
+    if [[ "$state" == failed-restore ]]; then
+      assert_failure 'Could not restore all BusyMon state' "${staged[@]}"
+    else
+      assert_failure 'did not' "${staged[@]}"
+    fi
   )
   [[ "$(/usr/bin/shasum -a 256 "$binary" "$service_plist")" == "$expected" ]]
-  [[ "$(cat "$test_dir/service-state")" == running ]]
-  printf 'PASS: %s restores both prior files and the loaded job.\n' "$state"
+  if [[ "$state" == failed-restore ]]; then
+    [[ "$(cat "$test_dir/service-state")" == exiting ]]
+    printf '%s\n' 'PASS: a restored job that stays stopped is reported as a failed rollback.'
+  else
+    [[ "$(cat "$test_dir/service-state")" == running ]]
+    printf 'PASS: %s restores both prior files and the running job.\n' "$state"
+  fi
 done
