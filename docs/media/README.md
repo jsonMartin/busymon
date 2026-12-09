@@ -1,5 +1,7 @@
 # Media
 
+The opening shot of the promo video uses BUSY's product photo of the BUSY Bar.
+
 Every image in the README and docs lives here under a fixed name. To swap one, replace the file and keep the name. Then update the caption and alt text for that image if what it shows has changed.
 
 | File | Used in | What it is now | Swap for |

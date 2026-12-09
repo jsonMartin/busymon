@@ -115,6 +115,7 @@ Each widget has a **Color mode**:
 | Fixed | One color you choose. A widget with two series, such as network, uses it for the first series and a color derived from it for the second. |
 | Thresholds | Your own low, mid and high colors, with the levels where mid and high start. The shading follows them. |
 | System state | RAM and memory pressure only: follow the system's reported pressure level |
+| Per part | Each part of the Power split widget has its own color. **Thresholds** colors the readings by level. The graphs keep their part colors. |
 
 Defaults for each widget:
 
@@ -127,12 +128,12 @@ Defaults for each widget:
 | Memory pressure | System state | 60% | 85% |
 | Temperatures | Thresholds | 70 °C | 85 °C |
 | Power | Fixed | 150 W | 250 W |
-| Power split | Fixed | 30 W | 50 W |
+| Power split | Per part | 30 W | 50 W |
 | SSD | Fixed | 100 MB/s | 200 MB/s |
 | Network | Fixed | 500 kB/s | 1500 kB/s |
 | Fans | Fixed | 2000 RPM | 3000 RPM |
 
-A widget's levels apply only while its color mode is **Thresholds** or **Usage gradient**. For a widget that defaults to Fixed or System state, switch the mode first.
+A widget's levels apply only while its color mode is **Thresholds** or **Usage gradient**. Switch to one of those modes before adjusting a widget that starts in another mode.
 
 On network, SSD and temperature pages, thresholds color only the readings, so each line keeps its own color.
 
@@ -145,7 +146,7 @@ BusyMon rotates pages every five seconds by default. The **Rotation** settings a
 | **Rotate by** | Configured pages, widget pairs, or single widgets |
 | **Seconds per page** | 2 to 60 |
 
-You can also set the interval on the Bar. Press Start to turn rotation on, then turn the dial while **ROTATE ON** is showing: clockwise for a longer interval, counterclockwise for a shorter one, from 2 to 60 seconds. Each turn updates the notice and keeps it open for another moment. BusyMon remembers the dial setting when the notice closes or you press Back. Changing the interval in the Bar's settings replaces the dial setting.
+You can also set the interval on the Bar. Press Start and check the notice. If it says **ROTATE OFF**, press Start again. Turn the dial while **ROTATE ON** is showing. Turn clockwise for a longer interval or counterclockwise for a shorter one. The dial steps through 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45 and 60 seconds. Each turn updates the notice and keeps it open for another moment. BusyMon remembers the dial setting when the notice closes or you press Back. Changing the interval in the Bar's settings replaces the dial setting.
 
 ## Controls
 
