@@ -2,7 +2,7 @@
 
 ## Local signing and distribution
 
-Use a local developer Mac keychain. The installer pins the public Apple Team ID independently of the download. Release preparation reads the signing inputs from the local configuration or environment and verifies that the Team ID matches the installer pin.
+Use a local developer Mac keychain. The hardcoded Team ID is independent of the download. Check local signing inputs against the pin.
 
 The single-executable ZIP works with bundled macOS tools and is accepted for notarization. The ZIP and standalone binary have no stapled ticket. An uncached Mac needs Apple's verification service.
 
