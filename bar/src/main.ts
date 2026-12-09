@@ -108,7 +108,9 @@ function main(): void {
       : layout === "message" ? [renderMessage(NO_MAC_FRAMES[Math.floor(Math.max(0, offlineFor) / NO_MAC_FRAME_MS) % NO_MAC_FRAMES.length])]
       : layout === "rotate-on" ? [renderMessage(["ROTATE ON", `${dwell}S PER PAGE`])]
       : layout === "rotate-off" ? [renderMessage(["ROTATE OFF", "TURN TO PAGE"])]
-      : renderTiles((demo ?? samples).frame(now), page, settings.widgets, { demo: demo !== undefined, alternateRamPressure });
+      : renderTiles((demo ?? samples).frame(now), page, settings.widgets, {
+        demo: demo !== undefined, alternateRamPressure, showPercent: settings.showPercent,
+      });
     const replaceLayout = displayUncertain || previous !== layout;
     const elements = tiles.filter(({ data }, index) => replaceLayout || displayed?.tiles[index] !== data);
     if (!elements.length) return;

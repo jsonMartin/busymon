@@ -18,6 +18,7 @@ test("the Bar settings document and startup defaults ship the CPU, GPU and RAM c
   expect(schema.version).toBe(SETTINGS_VERSION);
   const settings = normalizeSettings(defaults(schema.fields));
   expect(settings).toEqual(normalizeSettings());
+  expect(settings.showPercent).toBe(false);
   expect(settings.pages.slice(0, 5).map(({ layout, slots }) => [layout, slots])).toEqual([
     ["three", ["cpu", "gpu", "ram"]],
     ["grid", ["cpu", "gpu", "ram", "power"]],
