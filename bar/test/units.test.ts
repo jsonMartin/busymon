@@ -26,6 +26,8 @@ test("rates rescale to K, M or G with the unit letter", () => {
   expect(scaledRate(12.3, "B")).toBe("12MB");
   // A rate that would round to 1000 moves up a prefix instead.
   expect(scaledRate(0.9996, "B")).toBe("1.0MB");
+  expect(scaledRate(999.49, "B")).toBe("999MB");
+  expect(scaledRate(999.5, "B")).toBe("1.0GB");
   expect(scaledRate(1234, "b")).toBe("1.2Gb");
 });
 

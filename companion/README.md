@@ -54,6 +54,14 @@ Use `http://10.0.4.21:47210/v2/samples?step=1&m=cpu,mem.used,fan.0` for a 72-sec
 
 `cur` follows `cols`. The feed keeps raw precision for unit conversion and threshold comparisons. CPU and per-core utilization use busy Mach CPU ticks divided by all CPU ticks. GPU uses the driver's Device Utilization, read before macmon at each sample. Network rates include the Bar's own USB link and `awdl0`. The internal SSD (`disk.0.r`, `disk.0.w`) and all disks (`disk.r`, `disk.w`) have independent rates and history, as do system power (`power.sys`) and chip power (`power.chip`).
 
+System power comes from the first positive, finite reading from the Mac's system power sensors. A missing reading or zero is unavailable. The Bar also treats zero system power from older companions as unavailable.
+
+When `cols` includes `power.sys`, the companion includes `"power_scale": {"source": "table", "watts": 385.0}`, even if the current reading is null or there are no rows to return. This additive v2 field supplies the graph ceiling in watts. The first accepted sample response that includes `power.sys` fixes the ceiling for that catalogue epoch. The Bar accepts `table` or `estimate` with a finite value from 20 to 500 W inclusive. If that first response has missing or invalid metadata, including the legacy `peak_hold` source, the ceiling is 150 W for the epoch. Older clients can ignore the field.
+
+The companion selects its ceiling at startup. The `table` source matches both chip brand and model identifier to Apple's measured wall-power figures for [Mac mini](https://support.apple.com/en-us/103253), [Mac Studio](https://support.apple.com/en-us/102027), [iMac](https://support.apple.com/en-us/109513), and [Mac Pro](https://support.apple.com/en-us/102839). Where the same match covers several published configurations, the table uses the highest figure. Test conditions and hardware options can affect measured load.
+
+The `estimate` source uses 45 W for recognized Apple silicon MacBook Air models, then 75 W for a base M-series chip, 125 W for Pro, 175 W for Max, and 350 W for Ultra. The generic estimate is 150 W when the available identity gives no class match. Synthetic companion runs also use 150 W. These are graph reference values. The companion uses only built-in Mac identity and keeps those strings local. An external adapter's negotiated wattage can change on the same Mac and does not enter the calculation.
+
 `mem.pressure.level` carries the latest macOS memory-pressure state when available. Its values are `1` for normal, `2` for warning, and `4` for critical. Use `cur` for this state because historical five-second buckets average samples. `mem.pressure` remains the numeric pressure reading.
 
 `age` is milliseconds since the newest sample measured with the Mac's monotonic clock. Before the first sample, `age` is null, `last` is `0`, `cols`, `cur` and `rows` are empty, and all requested IDs are `missing`.
