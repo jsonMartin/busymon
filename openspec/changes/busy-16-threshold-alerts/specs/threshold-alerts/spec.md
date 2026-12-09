@@ -80,12 +80,17 @@ BusyMon SHALL emit one local cue per qualifying fresh crossing, subject to susta
 
 ### Requirement: Validated live samples and rearming
 
-BusyMon SHALL evaluate only validated `step=1` current (`cur`) samples from the connected companion, keyed by `(epoch, last)`.
+BusyMon SHALL evaluate validated `step=1` current (`cur`) samples from the connected companion, keyed by `(epoch, last)`. History may only preserve continuity across a single missed poll.
 
 #### Scenario: Advance or rearm the evaluator
 
 - **WHEN** the Bar receives a current sample or the feed is interrupted
-- **THEN** Only a new, consecutive cursor in the same epoch advances the rule. Ignore a duplicate without extending freshness. A skipped cursor, stale interval, invalid or missing value, catalogue epoch change, companion restart or DEMO disarms it until a fresh current clear reading. A clear row returned in history does not rearm it. An existing cooldown continues through feed interruptions.
+- **THEN** A new consecutive current cursor in the same epoch advances the rule. During an armed high excursion, an advance of two cursors also preserves sustain if the same validated reply contains exactly the intervening cursor's history row with a valid high value, the two surrounding current values are fresh and high, and no stale interval occurred. History alone cannot start or confirm an alert. Ignore duplicates without extending freshness. A larger jump, a missing, clear or invalid intervening row, stale data, catalogue epoch change, companion restart or DEMO disarms the rule until a fresh current clear. A historical clear alone cannot rearm it. Existing cooldown continues through interruptions.
+
+#### Scenario: One missed poll with complete high history
+
+- **WHEN** the controlled timeline starts high at second 4, misses the poll at second 5, and the fresh same-epoch reply at second 6 includes the high row for cursor 5 alongside high current cursor 6
+- **THEN** preserve the first high at second 4, stay silent through second 7 and emit one cue at second 8 if the other timing checks pass.
 
 #### Scenario: Critical pressure input
 
@@ -94,8 +99,8 @@ BusyMon SHALL evaluate only validated `step=1` current (`cur`) samples from the 
 
 #### Scenario: Feed interruption
 
-- **WHEN** a duplicate persists until stale, a metric is missing, the epoch changes in the same companion process, DEMO starts, or a skipped cursor includes a clear only in history while current is high
-- **THEN** a new live clear and following qualifying crossing are required. On restart while high, the same rule applies.
+- **WHEN** a duplicate persists until stale, a cursor advance is larger than two, a skipped cursor is absent or clear in history, a metric is invalid or missing, the epoch changes in the same process, or DEMO starts
+- **THEN** require a fresh current clear and following qualifying crossing, even if current remains high. On restart while high, the same rule applies.
 
 ### Requirement: Persisted settings and output cancellation
 
@@ -123,7 +128,7 @@ Alert timing SHALL use a dependable elapsed clock and conservative sample-time b
 #### Scenario: Bound sample age and sustain
 
 - **WHEN** a current sample is considered for an alert
-- **THEN** The companion rounds `age` down to whole milliseconds while preparing its reply. Pad both Bar clock endpoints by `q`, a verified upper bound on clock read error at the selected resolution. For an accepted current sample, its earliest possible time is `send - q - age - 1 ms` and its latest possible time is `receive + q - age`. A sample is fresh only when the latest possible evaluation time minus the sample's earliest possible time is below 3 seconds. Set cooldown expiry from the latest possible cue-start time plus the configured cooldown. Compare the confirming sample's earliest time with the first high sample's latest time, and fire only when the difference reaches the sustain duration. This can defer a cue under jitter. It prevents transport delay from counting toward sustain. Keep this alert timing separate from the widget freshness estimate and NO MAC display.
+- **THEN** The companion rounds `age` down to whole milliseconds while preparing its reply. Pad both Bar clock endpoints by `q`, a verified upper bound on clock read error at the selected resolution. For an accepted current sample, its earliest possible time is `send - q - age - 1 ms` and its latest possible time is `receive + q - age`. A sample is fresh only when the latest possible evaluation time minus the sample's earliest possible time is below 3 seconds. Set cooldown expiry from the latest possible cue-start time plus the configured cooldown. Fire only if the confirming sample's earliest time minus the first high sample's latest time reaches sustain and the validated `step=1` cursor chain from first high to confirmation spans at least that many one-second cursor intervals. A bridged cursor counts only if its actual high row passes validation. The independent count can block a premature cue, and never replaces the verified elapsed-clock bounds. This can defer a cue under jitter. It prevents transport delay from counting toward sustain. Keep this alert timing separate from the widget freshness estimate and NO MAC display.
 
 #### Scenario: Transport delay makes a reply stale
 
@@ -142,8 +147,8 @@ Alert timing SHALL use a dependable elapsed clock and conservative sample-time b
 
 #### Scenario: Clock changes
 
-- **WHEN** the clock moves forward or backward during the focused test
-- **THEN** affected intervals cannot prove sustain or a new crossing, and outputs require dependable timing on the target firmware.
+- **WHEN** the Bar clock jumps forward during a three-second sustain after just two consecutive cursor intervals, or jumps backward during the crossing
+- **THEN** a forward jump cannot qualify on the elapsed-clock calculation alone. The cursor count rejects the early cue. An interval affected by a detected jump cannot prove sustain or a new crossing, even when the cursor minimum is met. Output requires dependable elapsed timing on the target firmware.
 
 ### Requirement: In-process alert event
 
@@ -174,5 +179,5 @@ Regular Bar app installs and updates SHALL use the BUSY Bar Apps Catalog. Buildi
 
 #### Scenario: Catalog alert copy and screenshots
 
-- **WHEN** the catalog description or screenshots are updated
+- **WHEN** a catalog update includes a build with threshold alerts and updates its description or screenshots
 - **THEN** describe the sustained crossing that blinks the front LEDs and say the chime plays only when enabled. New screenshots come from the build at the entry's pinned `commit_sha`.
