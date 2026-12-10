@@ -831,6 +831,20 @@ fn doctor_drains_os_query_pipes_and_applies_a_default_deadline() {
 }
 
 #[test]
+fn doctor_deadline_covers_output_pipes_held_open_after_command_exit() {
+    let mut host = SystemHost(Instant::now());
+    let error = host
+        .command(
+            "/bin/sh",
+            &["-c", "/bin/sleep 1 & exit 0"],
+            Some(Duration::from_millis(50)),
+        )
+        .err()
+        .unwrap();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+}
+
+#[test]
 fn doctor_treats_a_blank_inventory_id_as_malformed() {
     let mut wire = Wire {
         inventory: Some(br#"{"apps":[{"id":" "}]}"#.to_vec()),

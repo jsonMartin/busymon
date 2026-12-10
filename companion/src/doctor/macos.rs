@@ -1,7 +1,8 @@
 use std::io::{self, Read};
+use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -37,10 +38,66 @@ fn decode_path(path: PathBuf) -> io::Result<String> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Path is not valid UTF-8"))
 }
 
-fn read_pipe(mut pipe: impl Read) -> io::Result<String> {
-    let mut text = String::new();
-    pipe.read_to_string(&mut text)?;
-    Ok(text)
+fn nonblocking<T: AsRawFd>(pipe: T) -> io::Result<T> {
+    let fd = pipe.as_raw_fd();
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(pipe)
+}
+
+fn read_pipe(pipe: &mut impl Read, output: &mut Vec<u8>) -> io::Result<bool> {
+    let mut buffer = [0; 8192];
+    match pipe.read(&mut buffer) {
+        Ok(0) => Ok(true),
+        Ok(size) => {
+            output.extend_from_slice(&buffer[..size]);
+            Ok(false)
+        }
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn collect(child: &mut Child, deadline: Instant, path: &str) -> io::Result<Capture> {
+    // An lsof helper can still own a write end after the command exits.
+    let mut stdout = nonblocking(child.stdout.take().expect("stdout is piped"))?;
+    let mut stderr = nonblocking(child.stderr.take().expect("stderr is piped"))?;
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("{path} query timed out"),
+            ));
+        }
+        let previous = out.len() + err.len();
+        let out_closed = read_pipe(&mut stdout, &mut out)?;
+        let err_closed = read_pipe(&mut stderr, &mut err)?;
+        if let Some(status) = child.try_wait()?
+            && out_closed
+            && err_closed
+        {
+            return Ok(Capture {
+                code: status.code(),
+                stdout: String::from_utf8(out).map_err(io::Error::other)?,
+                stderr: String::from_utf8(err).map_err(io::Error::other)?,
+            });
+        }
+        if out.len() + err.len() == previous {
+            thread::sleep(remaining.min(Duration::from_millis(5)));
+        }
+    }
 }
 
 impl Host for SystemHost {
@@ -50,8 +107,7 @@ impl Host for SystemHost {
         args: &[&str],
         timeout: Option<Duration>,
     ) -> io::Result<Capture> {
-        let start = Instant::now();
-        let timeout = timeout.unwrap_or(QUERY_TIMEOUT);
+        let deadline = Instant::now() + timeout.unwrap_or(QUERY_TIMEOUT);
         let mut child = Command::new(path)
             .args(args)
             .env("LC_ALL", "C")
@@ -59,37 +115,12 @@ impl Host for SystemHost {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        let stdout = child.stdout.take().expect("stdout is piped");
-        let stderr = child.stderr.take().expect("stderr is piped");
-        thread::scope(|scope| {
-            // A query can fill either pipe before it exits.
-            let stdout = scope.spawn(move || read_pipe(stdout));
-            let stderr = scope.spawn(move || read_pipe(stderr));
-            let status = loop {
-                match child.try_wait() {
-                    Ok(Some(status)) => break Ok(status),
-                    Err(error) => break Err(error),
-                    Ok(None) => {}
-                }
-                let remaining = timeout.saturating_sub(start.elapsed());
-                if remaining.is_zero() {
-                    break Err(io::Error::new(
-                        io::ErrorKind::TimedOut,
-                        format!("{path} query timed out"),
-                    ));
-                }
-                thread::sleep(remaining.min(Duration::from_millis(5)));
-            };
-            if status.is_err() {
-                let _ = child.kill();
-                child.wait()?;
-            }
-            Ok(Capture {
-                code: status?.code(),
-                stdout: stdout.join().expect("stdout reader panicked")?,
-                stderr: stderr.join().expect("stderr reader panicked")?,
-            })
-        })
+        let result = collect(&mut child, deadline, path);
+        if result.is_err() {
+            let _ = child.kill();
+            child.wait()?;
+        }
+        result
     }
 
     fn canonical(&mut self, path: &str) -> io::Result<String> {
