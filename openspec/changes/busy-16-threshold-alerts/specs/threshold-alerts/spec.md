@@ -31,17 +31,22 @@ BusyMon SHALL emit one local cue per qualifying fresh crossing, subject to susta
 #### Scenario: Sustain and clear
 
 - **WHEN** a fresh clear is followed by a high reading
-- **THEN** After a fresh clear reading, BusyMon SHALL start sustain on the first fresh reading strictly over the limit. A fresh reading at or below the limit ends a CPU excursion. Use the equivalent critical-to-noncritical rule for memory pressure. Trigger when a confirming fresh sample proves at least the configured sustain duration since the first high sample.
+- **THEN** After a fresh clear reading, BusyMon SHALL start sustain on the first fresh reading strictly over the limit. A fresh reading at or below the limit ends a CPU excursion. Use the equivalent critical-to-noncritical rule for memory pressure. A duration of N seconds requires a fresh current confirmation N step-1 cursor intervals after the first high. The first and confirming highs bookend N+1 consecutive high positions in one epoch.
 
 #### Scenario: Present the local cue
 
 - **WHEN** a crossing qualifies
-- **THEN** BusyMon SHALL blink once and, in **LED + chime**, play one short chime at the Bar's existing volume. Use a brief pulse on the front LED matrix with a readable metric label so the cue makes sense without sound or color. The cue clears itself and the normal page resumes. No button press is required to acknowledge it. Recovery is a fresh reading on the clear side of the threshold and is silent.
+- **THEN** BusyMon SHALL blink once and, in **LED + chime**, play one short chime at the Bar's existing volume. Show a two-second pulse on the front LED matrix with a readable metric label so the cue makes sense without sound or color. The cue clears itself and the normal page resumes. No button press is required to acknowledge it. Recovery is a fresh reading on the clear side of the threshold and is silent.
 
 #### Scenario: Start and enforce cooldown
 
 - **WHEN** a cue fires or another crossing starts
-- **THEN** BusyMon SHALL start cooldown when the cue fires on the Bar. A sustained excursion fires once even if it outlasts cooldown. Suppress that entire crossing if its earliest possible sample time is before expiry, even when its reply arrives after expiry. A crossing whose earliest possible sample time equals or follows expiry qualifies. A fresh clear and a new high are required after a suppressed crossing.
+- **THEN** BusyMon SHALL start cooldown from the confirming cursor when it starts the cue. The cooldown expires at that cursor plus the configured seconds. A sustained excursion fires once even if it outlasts cooldown. Suppress the entire crossing if its first high cursor precedes expiry. A crossing whose first high equals or follows expiry can qualify once sustain is proven. A fresh clear and a new high are required after a suppressed crossing.
+
+#### Scenario: Cooldown across missing positions and epochs
+
+- **WHEN** the cursor advances across a same-epoch gap, or a new epoch begins while cooldown is active
+- **THEN** Same-epoch cursor advancement counts toward cooldown across the gap. A new epoch starts the full configured cooldown again at its first sample cursor if the last observed cursor in the previous epoch had yet to expire it. The rule requires a fresh current clear in the new epoch. Cooldown that had already expired stays expired.
 
 #### Scenario: Short excursion clears
 
@@ -51,7 +56,7 @@ BusyMon SHALL emit one local cue per qualifying fresh crossing, subject to susta
 #### Scenario: Sustained high produces a cue
 
 - **WHEN** 95% at seconds 4–8
-- **THEN** Silence through second 7, then one blink at second 8. One chime only in **LED + chime**.
+- **THEN** Silence through second 6, then one blink at second 7. One chime only in **LED + chime**.
 
 #### Scenario: Crossing begins during cooldown
 
@@ -61,22 +66,22 @@ BusyMon SHALL emit one local cue per qualifying fresh crossing, subject to susta
 #### Scenario: A fresh crossing qualifies
 
 - **WHEN** 80% at second 16, 95% at seconds 17–21
-- **THEN** Silence through second 20, then one new cue at second 21.
+- **THEN** Silence through second 19, then one new cue at second 20.
 
 #### Scenario: High continues or alerts are disabled
 
 - **WHEN** an alerted excursion lasts beyond cooldown or the sequence is replayed with alerts off
 - **THEN** the first run emits exactly one cue for that excursion and the disabled run emits none.
 
-#### Scenario: Uncertain arrival does not bypass cooldown
+#### Scenario: Delayed arrival during cooldown
 
-- **WHEN** a crossing's earliest possible sample time precedes expiry and its reply arrives after expiry
-- **THEN** the crossing is suppressed. An earliest possible sample time exactly at expiry qualifies once sustain is proven.
+- **WHEN** the confirming cue cursor is 8, cooldown is six seconds, and a fresh reply carrying the first high at cursor 13 is delayed in transit
+- **THEN** the crossing stays suppressed despite the delay. A separate crossing beginning exactly at cursor 14 can qualify after a fresh clear and the configured sustain.
 
 #### Scenario: Controlled timeline
 
 - **WHEN** a scripted single-host USB `/v2` feed carries explicit CPU and memory pressure, with another live widget visible and no CPU widget on any page
-- **THEN** the CPU timeline uses one-second samples, 90% threshold, three seconds of sustain, six seconds of cooldown, `age=0`, coincident send and receive readings at the listed times, and a 1 ms clock error bound. Record the confirming cursor and cue latency on the physical Bar.
+- **THEN** the CPU timeline uses one-second samples, 90% threshold, three seconds of sustain, six seconds of cooldown and `age=0`. With cursor 1 at second 0, the confirming cursors are 8 and 21. Record the confirming cursor and cue latency on the physical Bar.
 
 ### Requirement: Validated live samples and rearming
 
@@ -85,12 +90,12 @@ BusyMon SHALL evaluate validated `step=1` current (`cur`) samples from the conne
 #### Scenario: Advance or rearm the evaluator
 
 - **WHEN** the Bar receives a current sample or the feed is interrupted
-- **THEN** A new consecutive current cursor in the same epoch advances the rule. During an armed high excursion, an advance of two cursors also preserves sustain if the same validated reply contains exactly the intervening cursor's history row with a valid high value, the two surrounding current values are fresh and high, and no stale interval occurred. History alone cannot start or confirm an alert. Ignore duplicates without extending freshness. Any two-cursor advance outside that exception disarms the rule until a fresh current clear before another crossing can qualify. A larger jump, stale data, invalid or missing current data, catalogue epoch change, companion restart or DEMO also disarms the rule. A historical clear alone cannot rearm it. Existing cooldown continues through interruptions.
+- **THEN** A new consecutive current cursor in the same epoch advances the rule. During an armed high excursion, an advance of two cursors also preserves sustain if the same validated reply contains the intervening cursor's history row with a valid high value and the two surrounding current values are fresh and high. History alone cannot start or confirm an alert. Ignore duplicates without advancing sustain or rearming. A stale duplicate disarms the rule. A two-cursor advance outside the bridge, a larger jump, stale data, invalid or missing current data, catalogue epoch change, companion restart or entering DEMO disarms the rule. A fresh current clear rearms it.
 
 #### Scenario: One missed poll with complete high history
 
 - **WHEN** the controlled timeline starts high at second 4, misses the poll at second 5, and the fresh same-epoch reply at second 6 includes the high row for cursor 5 alongside high current cursor 6
-- **THEN** preserve the first high at second 4, stay silent through second 7 and emit one cue at second 8 if the other timing checks pass.
+- **THEN** preserve the first high at second 4, stay silent through second 6 and emit one cue at second 7.
 
 #### Scenario: Missed crossing during cooldown
 
@@ -121,39 +126,19 @@ BusyMon SHALL keep the user's settings across app restarts and cancel active and
 - **WHEN** a settings refresh or restart applies a changed rule while the metric is high
 - **THEN** cancel the active cue and clear crossing and cooldown. The changed rule waits for a new live clear.
 
-### Requirement: Conservative sample timing
+### Requirement: Companion-measured freshness
 
-Alert timing SHALL use a dependable elapsed clock and conservative sample-time bounds, separate from widget freshness and NO MAC.
+Alert freshness SHALL use only the age measured by the Mac as it prepares the reply. Sustain and cooldown SHALL use only step-1 cursor positions. Widget freshness and NO MAC keep their existing checks.
 
-#### Scenario: Validate the clock
+#### Scenario: Validate age at reply preparation
 
-- **WHEN** the focused slice measures request, response and cooldown times
-- **THEN** Measure the send and receive times on the same elapsed-time clock used for cooldown. The Bar currently derives elapsed time from wall time. Validate forward and backward clock changes in the focused slice. An interval affected by a clock change cannot prove sustain or a new crossing. Dependable elapsed timing on the target firmware is required before enabling alerts.
+- **WHEN** a validated current sample is considered for an alert
+- **THEN** An integer `age` below 3000 ms is fresh. An age of 3000 ms or greater, or null, disarms the rule.
 
-#### Scenario: Bound sample age and sustain
+#### Scenario: Delayed reply
 
-- **WHEN** a current sample is considered for an alert
-- **THEN** The companion rounds `age` down to whole milliseconds while preparing its reply. Pad both Bar clock endpoints by `q`, a verified upper bound on clock read error at the selected resolution. For an accepted current sample, its earliest possible time is `send - q - age - 1 ms` and its latest possible time is `receive + q - age`. A sample is fresh only when the latest possible evaluation time minus the sample's earliest possible time is below 3 seconds. Set cooldown expiry from the latest possible cue-start time plus the configured cooldown. Fire only if the confirming sample's earliest time minus the first high sample's latest time reaches sustain and the validated `step=1` cursor chain from first high to confirmation spans at least that many one-second cursor intervals. A bridged cursor counts only if its actual high row passes validation. The independent count can block a premature cue, and never replaces the verified elapsed-clock bounds. This can defer a cue under jitter. It prevents transport delay from counting toward sustain. Keep this alert timing separate from the widget freshness estimate and NO MAC display.
-
-#### Scenario: Transport delay makes a reply stale
-
-- **WHEN** a reply takes 1,000 ms and reports 2,500 ms age
-- **THEN** it is rejected as stale.
-
-#### Scenario: Arrival jitter cannot prove sustain
-
-- **WHEN** consecutive highs are 2,950 ms apart but the arrival estimate says 3,195 ms
-- **THEN** the rule remains silent.
-
-#### Scenario: Clock rounding cannot prove sustain
-
-- **WHEN** first `(send, sample, prepare, receive)` is `(800, 900, 920, 950)` and final is `(3001000, 3000400, 3001200, 3001300)` in microseconds with consecutive highs and the Bar endpoints and ages floored to milliseconds
-- **THEN** the actual 2,999.5 ms interval stays silent.
-
-#### Scenario: Clock changes
-
-- **WHEN** the Bar clock jumps forward during a three-second sustain after just two consecutive cursor intervals, or jumps backward during the crossing
-- **THEN** a forward jump cannot qualify on the elapsed-clock calculation alone. The cursor count rejects the early cue. An interval affected by a detected jump cannot prove sustain or a new crossing, even when the cursor minimum is met. Output requires dependable elapsed timing on the target firmware.
+- **WHEN** a reply takes 1,600 ms to reach the Bar and reports 2,500 ms age
+- **THEN** the current sample is fresh for alerts. Its cursor advances sustain only if the validated cursor chain permits it. The widget poll still applies its existing timeout.
 
 ### Requirement: In-process alert event
 
