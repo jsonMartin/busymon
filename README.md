@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img alt="The three-column BusyMon display with CPU 61, GPU 63 and RAM 69 above colored history graphs" src="docs/media/screens/1.png" width="720">
+  <img alt="Your machine, at a glance: the three-column BusyMon display with CPU 61, GPU 63 and RAM 69 above colored history graphs" src="docs/media/feature-live.png" width="860">
 </p>
 
 <p align="center"><sub>The default three-column page with simulated readings. <a href="docs/media/tour.gif">Watch the BusyMon tour.</a></sub></p>
@@ -96,7 +96,7 @@ To install by hand, run `cargo install --git https://github.com/jsonMartin/busym
 
 <table>
   <tr>
-    <td width="50%"><img alt="Your machine, at a glance: CPU, GPU and RAM tiles, each with a reading and a graph" src="docs/media/feature-live.png"></td>
+    <td width="50%"><img alt="Your machine, at a glance: CPU, GPU and RAM tiles, each with a label, a reading and a graph" src="docs/media/feature-live.png"></td>
     <td width="50%"><img alt="Green means calm, red means busy: CPU and GPU color follows utilization, from green through amber to red" src="docs/media/feature-colors.png"></td>
   </tr>
   <tr>
