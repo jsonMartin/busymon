@@ -21,12 +21,11 @@
   <a href="ROADMAP.md">Roadmap</a>
 </p>
 
-<!-- Hero. To use a video here, see docs/media/README.md. -->
 <p align="center">
-  <img alt="A 30-second tour of BusyMon on a BUSY Bar: CPU, GPU and RAM tiles, colors that follow utilization, custom threshold colors, the five layouts, automatic rotation, and RAM shown as memory used or memory pressure" src="docs/media/tour.gif" width="860">
+  <img alt="The three-column BusyMon display with CPU 61, GPU 63 and RAM 69 above colored history graphs" src="docs/media/screens/1.png" width="720">
 </p>
 
-<p align="center"><sub>The BusyMon promo video.</sub></p>
+<p align="center"><sub>The default three-column page with simulated readings. <a href="docs/media/tour.gif">Watch the BusyMon tour.</a></sub></p>
 
 > [!IMPORTANT]
 > **macOS on Apple Silicon is the only fully tested and supported platform. Linux and Windows support is coming soon and has not been fully tested yet.**
