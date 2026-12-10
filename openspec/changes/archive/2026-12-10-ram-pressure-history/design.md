@@ -17,7 +17,7 @@ done
 (cd "$capture_dir" && shasum -a 256 *.png)
 ```
 
-See the [development sideload instructions](../../../CONTRIBUTING.md#install-a-development-build-on-a-bar).
+See the [development sideload instructions](../../../../CONTRIBUTING.md#install-a-development-build-on-a-bar).
 
 ## Non-goals
 
