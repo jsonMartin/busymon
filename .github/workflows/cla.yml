@@ -17,7 +17,7 @@ jobs:
     if: >-
       github.event_name == 'pull_request_target' ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
-      (github.event.comment.body == 'I have read the BusyMon Individual Contributor License Agreement and I hereby sign it. I am at least 18, I am signing and contributing as an individual, not on behalf of any company, and I am submitting my own work. If I have an employer or school, it has given permission or waived its rights to my Contributions.' ||
+      (github.event.comment.body == 'I have read the BusyMon contribution terms in CLA.md and I agree to them.' ||
       github.event.comment.body == 'recheck'))
     runs-on: ubuntu-latest
     steps:
@@ -34,10 +34,10 @@ jobs:
           remote-repository-name: 'busymon-cla-signatures'
           allowlist: 'jsonMartin,dependabot[bot],coderabbitai[bot],github-actions[bot]'
           lock-pullrequest-aftermerge: false
-          custom-pr-sign-comment: 'I have read the BusyMon Individual Contributor License Agreement and I hereby sign it. I am at least 18, I am signing and contributing as an individual, not on behalf of any company, and I am submitting my own work. If I have an employer or school, it has given permission or waived its rights to my Contributions.'
+          custom-pr-sign-comment: 'I have read the BusyMon contribution terms in CLA.md and I agree to them.'
           custom-notsigned-prcomment: |-
             Read [CLA.md](https://github.com/jsonMartin/busymon/blob/develop/CLA.md) and sign by posting a comment with exactly this text:
 
-            I have read the BusyMon Individual Contributor License Agreement and I hereby sign it. I am at least 18, I am signing and contributing as an individual, not on behalf of any company, and I am submitting my own work. If I have an employer or school, it has given permission or waived its rights to my Contributions.
+            I have read the BusyMon contribution terms in CLA.md and I agree to them.
 
             Comment `recheck` to run the check again.
