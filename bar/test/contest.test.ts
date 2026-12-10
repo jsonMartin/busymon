@@ -5,7 +5,7 @@ import manifest from "../src/appmeta/manifest.json";
 import schema from "../src/appmeta/settings.json";
 import { tileColors } from "../src/colors";
 import { DEMO_CATALOGUE, DEMO_COLS, DEMO_RAM_TOTAL, demoBody } from "../src/demo";
-import { MEMORY_PRESSURE_LEVEL, SampleWindow, pageMetricIds } from "../src/samples";
+import { LATE_MS, MEMORY_PRESSURE_LEVEL, SampleWindow, pageMetricIds } from "../src/samples";
 import { LAYOUT_SLOTS, WIDGETS, normalizeSettings, rotationPages } from "../src/settings";
 import type { Layout, Page } from "../src/settings";
 import { catalogue, project, snapshot, windowFor } from "./feed";
@@ -48,6 +48,7 @@ async function withApp(
     draws: XpmBitmapElement[][];
     clears: string[][];
     feedRequests: URL[];
+    errors: string[];
     storage: Storage;
     setTime: (now: number) => void;
     setSettings: (next: Record<string, unknown>) => void;
@@ -70,6 +71,7 @@ async function withApp(
   const draws: XpmBitmapElement[][] = [];
   const clears: string[][] = [];
   const feedRequests: URL[] = [];
+  const errors: string[] = [];
   let now = 0;
   let tick = () => {};
   let input = (_event: Input) => {};
@@ -83,7 +85,7 @@ async function withApp(
   };
   Date.now = () => now;
   globalThis.setInterval = ((callback: () => void) => { tick = callback; }) as typeof setInterval;
-  console.error = () => {};
+  console.error = (error) => { errors.push(String(error)); };
   const restoreFetch = mockFirmwareFetch(async (request) => {
     const url = new URL(request.url);
     if (url.pathname === "/v2/metrics") {
@@ -128,7 +130,7 @@ async function withApp(
         await Bun.sleep(0);
       },
       respondWith: (next) => { companion = next; },
-      display, draws, clears, feedRequests, storage,
+      display, draws, clears, feedRequests, errors, storage,
       setTime: (time) => { now = time; },
       setSettings: (next) => { values = next; },
     });
@@ -144,6 +146,62 @@ async function withApp(
     delete (globalThis as { localStorage?: Storage }).localStorage;
   }
 }
+
+test("poll timeouts and late failures each log once until a good sample", async () => {
+  const timeout = `${manifest.id}: Companion request timed out`;
+  const unavailable = `${manifest.id}: Companion HTTP 503`;
+  const fail = () => new Response(null, { status: 503 });
+  await withApp("poll-error-log", () => Response.json(demoBody(1)), async ({ advance, respondWith, errors }) => {
+    for (const started of [1_000, 4_000]) {
+      const reply = Promise.withResolvers<Response>();
+      respondWith(() => reply.promise);
+      await advance(started);
+      await advance(started + LATE_MS);
+      reply.resolve(fail());
+      await Bun.sleep(0);
+    }
+    expect(errors).toEqual([timeout, unavailable]);
+
+    respondWith(() => Response.json({ ...demoBody(1), age: null, rows: [] }));
+    await advance(6_000);
+    respondWith(fail);
+    await advance(7_000);
+    expect(errors).toEqual([timeout, unavailable]);
+
+    respondWith(() => Response.json({ ...demoBody(2), age: LATE_MS }));
+    await advance(8_000);
+    respondWith(fail);
+    await advance(9_000);
+    expect(errors).toEqual([timeout, unavailable]);
+
+    respondWith(() => Response.json(demoBody(3)));
+    await advance(10_000);
+    respondWith(fail);
+    await advance(11_000);
+    expect(errors).toEqual([timeout, unavailable, unavailable]);
+  });
+});
+
+test("catalogue-only replies keep companion errors deduplicated", async () => {
+  await withApp("catalogue-error-log", refused, async ({ advance, respondWith, errors }) => {
+    respondWith(() => Response.json({ epoch: 1 }));
+    await advance(1_000);
+    respondWith(refused);
+    await advance(2_000);
+    expect(errors).toEqual([`${manifest.id}: Companion connection refused`]);
+  }, {}, (epoch) => catalogue(epoch, []));
+});
+
+test("the companion error history evicts only the oldest entry at capacity", async () => {
+  await withApp("poll-error-limit", () => Response.json(demoBody(1)), async ({ advance, respondWith, errors }) => {
+    const statuses = [...Array.from({ length: 17 }, (_, index) => 500 + index), 515, 500];
+    for (const [index, status] of statuses.entries()) {
+      respondWith(() => new Response(null, { status }));
+      await advance((index + 1) * 1_000);
+    }
+    expect(errors).toEqual([...statuses.slice(0, 17), 500].map((status) => `${manifest.id}: Companion HTTP ${status}`));
+  });
+});
 
 test("a refused companion starts DEMO at three seconds, and OK out of it shows the two No Mac frames", async () => {
   await withApp("cold", refused, async ({ advance, display, clears, send }) => {
