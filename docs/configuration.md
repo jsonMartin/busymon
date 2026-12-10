@@ -33,7 +33,7 @@ BusyMon has nine pages. Each page has a layout and a widget for each slot in tha
 
 A 2 x 2 grid holds single-reading widgets. If a grid page contains a widget with more than one series (network, SSD, temperatures, fans, per-core CPU or power split), BusyMon shows that page as four columns instead.
 
-In **Display**, **Show percent** is off by default. On three-column pages, CPU, GPU and RAM readings omit `%`, and Power shows whole watts without `W`. The widgets use `CPU`, `GPU`, `RAM` and `PWR` when the label and reading fit. Three-digit readings use a one-letter label, such as `C 100` or `P 145`. Turn **Show percent** on to use one-letter labels with `%` for CPU, GPU and RAM and `W` for Power.
+In **Display**, **Show percent** is off by default. On three-column pages, CPU, GPU and RAM usage omit `%`, and Power shows whole watts without `W`. Memory pressure still shows `%`. The widgets use `CPU`, `GPU`, `RAM` and `PWR` when the label and reading fit. Three-digit readings use a one-letter label, such as `C 100` or `P 145`. Turn **Show percent** on to use one-letter labels with `%` for CPU, GPU and RAM and `W` for Power.
 
 Out of the box:
 

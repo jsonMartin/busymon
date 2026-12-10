@@ -7,9 +7,9 @@ skip_build="${BUSYMON_TEST_SKIP_BUILD:-0}"
 if [[ "$skip_build" != 1 ]]; then
   # A temporary prefix isolates BusyMon, but the installer can bootstrap prerequisites outside it.
   if ! developer_dir="$(xcode-select -p 2>/dev/null)" || [[ -z "$developer_dir" ]] ||
-    { [[ "$developer_dir" == /Library/Developer/CommandLineTools ]] && ! /usr/sbin/pkgutil --pkg-info=com.apple.pkg.CLTools_Executables >/dev/null 2>&1; } ||
-    ! xcrun --find clang >/dev/null 2>&1 ||
-    ! sdk="$(xcrun --sdk macosx --show-sdk-path 2>/dev/null)" || [[ ! -d "$sdk" ]]; then
+    { [[ "$developer_dir" == /Library/Developer/CommandLineTools ]] && ! PATH="$PATH:/usr/sbin" pkgutil --pkg-info=com.apple.pkg.CLTools_Executables >/dev/null 2>&1; } ||
+    ! sdk="$(xcrun --sdk macosx --show-sdk-path 2>/dev/null)" || [[ ! -d "$sdk" ]] ||
+    ! xcrun --sdk macosx clang --version >/dev/null 2>&1; then
     printf '%s\n' 'The installer self-check needs working Apple developer tools. Install them before running it.' >&2
     exit 1
   fi
@@ -37,13 +37,58 @@ EOF
 chmod +x "$test_dir/stubs/launchctl"
 export PATH="$test_dir/stubs:$PATH"
 
+apple_tools=''
 if [[ "$skip_build" == 1 ]]; then
   printf '%s\n' 'Stub mode: Cargo install and uninstall are simulated; no companion build is tested.'
   export BUSYMON_TEST_COMPANION="$repo/companion"
-  cat > "$test_dir/stubs/xcode-select" <<'EOF'
+  apple_tools="$test_dir/apple-tools"
+  export BUSYMON_TEST_APPLE_TOOLS="$apple_tools"
+  mkdir -p "$apple_tools/MacOSX.sdk"
+  cat > "$apple_tools/xcode-select" <<'EOF'
 #!/bin/bash
-[[ "$*" == -p ]] || exit 99
-printf '%s\n' /Applications/Xcode.app/Contents/Developer
+state="${BUSYMON_TEST_TOOLS:-xcode}"
+case "$*" in
+  -p)
+    if [[ "$state" == xcode* ]]; then
+      printf '%s\n' /Applications/Xcode.app/Contents/Developer
+    else
+      [[ "$state" != missing || -f "$BUSYMON_TEST_APPLE_TOOLS/prompt" ]] || exit 1
+      printf '%s\n' /Library/Developer/CommandLineTools
+    fi
+    ;;
+  --install)
+    [[ "$state" == missing ]] || exit 99
+    : > "$BUSYMON_TEST_APPLE_TOOLS/prompt"
+    ;;
+  *) exit 99 ;;
+esac
+EOF
+  cat > "$apple_tools/pkgutil" <<'EOF'
+#!/bin/bash
+[[ "$*" == --pkg-info=com.apple.pkg.CLTools_Executables ]] || exit 99
+case "${BUSYMON_TEST_TOOLS:-xcode}" in
+  clt|clt-no-sdk|clt-no-clang) exit 0 ;;
+  missing) [[ -f "$BUSYMON_TEST_APPLE_TOOLS/ready" ]] ;;
+  *) exit 1 ;;
+esac
+EOF
+  cat > "$apple_tools/xcrun" <<'EOF'
+#!/bin/bash
+state="${BUSYMON_TEST_TOOLS:-xcode}"
+case "$*" in
+  '--sdk macosx --show-sdk-path')
+    sdk=MacOSX.sdk
+    if [[ "$state" == *-no-sdk ]]; then sdk=missing.sdk; fi
+    printf '%s/%s\n' "$BUSYMON_TEST_APPLE_TOOLS" "$sdk"
+    ;;
+  '--sdk macosx clang --version') [[ "$state" != *-no-clang ]] ;;
+  *) exit 99 ;;
+esac
+EOF
+  cat > "$apple_tools/sleep" <<'EOF'
+#!/bin/bash
+[[ "$*" == 5 && -f "$BUSYMON_TEST_APPLE_TOOLS/prompt" && ! -e "$BUSYMON_TEST_APPLE_TOOLS/ready" ]] || exit 99
+: > "$BUSYMON_TEST_APPLE_TOOLS/ready"
 EOF
   cat > "$test_dir/stubs/rustc" <<'EOF'
 #!/bin/bash
@@ -67,7 +112,8 @@ case "$1" in
   *) exit 99 ;;
 esac
 EOF
-  chmod +x "$test_dir/stubs/"{cargo,rustc,xcode-select}
+  chmod +x "$test_dir/stubs/"{cargo,rustc} "$apple_tools/"{xcode-select,pkgutil,xcrun,sleep}
+  export PATH="$apple_tools:$PATH"
 fi
 
 installer=(/bin/bash "$repo/install.sh" --prefix "$test_dir/install & test")
@@ -114,11 +160,29 @@ expect_error() {
 
 expect_error 'Unknown option: --unknown.' --unknown
 expect_error '--prefix must be an absolute path.' --prefix relative
+
+if [[ "$skip_build" == 1 ]]; then
+  before="$(find "$test_dir" -print)"
+  for state in xcode-no-clang xcode-no-sdk clt-no-receipt clt-no-sdk clt-no-clang; do
+    BUSYMON_TEST_TOOLS="$state" expect_error 'reinstall Command Line Tools for Xcode' --prefix "$test_dir/broken-tools" --no-autostart
+  done
+  plan="$(BUSYMON_TEST_TOOLS=clt "${installer[@]}" --dry-run)"
+  [[ "$plan" == *'cargo  install  --path'* && "$plan" != *'xcode-select  --install'* ]]
+  plan="$(BUSYMON_TEST_TOOLS=missing "${installer[@]}" --dry-run)"
+  [[ "$plan" == *'xcode-select  --install'*'cargo  install  --path'* ]]
+  [[ "$(find "$test_dir" -print)" == "$before" ]]
+  printf '%s\n' 'PASS: broken preselections stop promptly, ready CLT plans a build, and missing tools dry-run writes nothing.'
+
+  BUSYMON_TEST_TOOLS=missing "${installer[@]}" --no-autostart
+  [[ -f "$apple_tools/prompt" && -f "$apple_tools/ready" && -x "$binary" ]]
+  printf '%s\n' 'PASS: the requested Apple installer waits for the selected tools before building.'
+fi
+
 plan="$(/bin/bash -s -- --dry-run --prefix "$test_dir/piped" < "$repo/install.sh")"
 [[ "$plan" == *'cargo  install  --git'* && "$plan" == *'curl -fsSL'*'--uninstall'* ]]
 printf '%s\n' 'PASS: piped from stdin, the dry-run builds from the public repository.'
 
-plan="$(HOME="$test_dir/empty-home" CARGO_HOME="$test_dir/empty-cargo" PATH=/usr/bin:/bin /bin/bash "$repo/install.sh" --dry-run --prefix "$test_dir/no-rust")"
+plan="$(HOME="$test_dir/empty-home" CARGO_HOME="$test_dir/empty-cargo" PATH="${apple_tools:+$apple_tools:}/usr/bin:/bin" /bin/bash "$repo/install.sh" --dry-run --prefix "$test_dir/no-rust")"
 [[ "$plan" == *'rustup/archive/1.29.0/aarch64-apple-darwin/rustup-init'*'Expected SHA-256:'*'--no-modify-path'* ]]
 printf '%s\n' 'PASS: without Cargo or Homebrew, the dry-run plans the pinned rustup install.'
 

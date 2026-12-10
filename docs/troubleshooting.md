@@ -55,6 +55,7 @@ Run it with `--dry-run` to see what it would do without changing anything.
 - **"rustc --version failed".** If the installer prints a `rustup default stable` command, copy the whole command so it uses the same `CARGO_HOME` and `RUSTUP_HOME`. Then run the installer again.
 - **"Cannot add the Cargo bin directory to PATH because it contains a colon".** Set `CARGO_HOME` to a path without a colon and run the installer again.
 - **"Install Apple command line developer tools with xcode-select --install".** macOS could not open Apple's installer, for example in a remote session. Run `xcode-select --install` at the Mac, finish it, and run the installer again.
+- **"The selected Apple developer tools ... are incomplete or unusable".** Finish any Apple developer-tools installation that is already open. If the selected tools are broken, reinstall Command Line Tools or select a working Xcode installation, then rerun the installer. If you set `DEVELOPER_DIR`, clear or correct it first.
 - **"Apple command line developer tools are still missing after 30 minutes".** Apple's installer was cancelled or did not finish. Run `xcode-select --install` at the Mac, finish it, and run the installer again.
 - **"BusyMon requires Rust 1.88 or newer."** Update Rust, for example with `rustup update`.
 - **It refuses to run as root.** The install is per user. Run it without `sudo`.
