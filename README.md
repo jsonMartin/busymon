@@ -50,17 +50,17 @@ curl -fsSL https://raw.githubusercontent.com/jsonMartin/busymon/main/install.sh 
 
 **3.** Connect the Bar by USB and start it on the Bar: switch to **Apps**, select **BusyMon** and press **Start / Pause**.
 
-The installer needs [Rust](https://rustup.rs/) 1.88 or newer and Apple's command line developer tools (`xcode-select --install`). [Install](#install) has the full requirements and every option.
+The installer sets up Rust and Apple's command line developer tools if they are missing. If Apple's installer opens, choose **Install** and leave the command running. [Install](#install) has the full requirements and every option.
 
 ## Install
 
-You need a BUSY Bar with current firmware and an Apple Silicon Mac. To build the companion you also need [Rust](https://rustup.rs/) 1.88 or newer and Apple's command line developer tools (`xcode-select --install`). If either is missing, the installer stops and tells you which one.
+You need a BUSY Bar with current firmware and an Apple Silicon Mac. The companion builds with [Rust](https://rustup.rs/) 1.88 or newer and Apple's developer tools. The installer sets up either prerequisite if it is missing.
 
 > **Try it first.** Put only the Bar app on the Bar (step 1) and open it. With no companion answering, BusyMon starts a labeled DEMO of every page after about three seconds.
 
 <a name="bar-app"></a>**1. Install BusyMon from the [BUSY Bar Apps Catalog](https://apps.busy.app/).** Bar app updates also come from the catalog.
 
-**2. Install the companion on your Mac.**
+**2. Install the companion on your Mac.** One command builds the companion and sets it to start at login.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/jsonMartin/busymon/main/install.sh | bash
@@ -71,17 +71,19 @@ curl -fsSL https://raw.githubusercontent.com/jsonMartin/busymon/main/install.sh 
 <details>
 <summary>What the installer does, and its options</summary>
 
-The installer builds `busymon-companion` with Cargo, puts it in `~/.local/bin`, and sets it to start at login. It installs for your user only and refuses to run as root. There is nothing else to install: the Mac metrics reader, macmon, is compiled into the companion.
+The installer builds `busymon-companion` with Cargo, puts it in `~/.local/bin`, and sets it to start at login. The companion and its login item are installed for your user, and the script refuses to run as root. Apple's own installer installs the developer tools system-wide when needed. The Mac metrics reader, macmon, is compiled into the companion.
 
 - Add `-s -- --dry-run` after `bash` to see everything it would do while changing nothing.
 - Add `-s -- --uninstall` after `bash` to remove it again.
-- If Cargo is missing and Homebrew is installed, it runs `brew install rust`. Otherwise it points you to [rustup](https://rustup.rs/) and stops.
+- Add `-s -- --no-autostart` after `bash` to run the companion yourself. If you installed with `--prefix DIR`, include the same `--prefix DIR` to remove its login item.
+- If Apple's developer tools are missing, the script opens Apple's installer. Choose **Install** in that window. The script also waits if an installation is already in progress.
+- If Cargo is missing, the script runs `brew install rust` when Homebrew is available. Otherwise, it installs Rust for your user with [rustup](https://rustup.rs/) 1.29.0 after verifying its SHA-256 against a pinned value. It leaves your shell profile alone.
 - Prefer to read it first? It is one file, [`install.sh`](install.sh). From the top folder of a checkout, `./install.sh` does the same and builds your local copy.
 - The Bar needs HTTP API 27.12.0 or newer. A Bar with older firmware refuses the app.
 
-The first run also downloads the companion's dependencies, which takes longer depending on your connection. Once they are downloaded, a clean build took 3.4 to 4.4 seconds on the Apple Silicon Mac it was tested on. In a clean macOS virtual machine, the installer stopped and named what was missing, first Apple's developer tools and then Rust. With both in place, it built the companion from a local copy of the repository and started it in 8 seconds.
+The first run also downloads the companion's dependencies. Allow extra time if your Mac needs Rust and Apple's developer tools.
 
-Prefer to do it by hand? `cargo install --git https://github.com/jsonMartin/busymon --locked busymon-companion`, then run `~/.cargo/bin/busymon-companion`. The [setup guide](docs/setup.md) covers every option, updating and uninstalling.
+To install by hand, run `cargo install --git https://github.com/jsonMartin/busymon --locked busymon-companion`, then run `~/.cargo/bin/busymon-companion`. The [setup guide](docs/setup.md) covers every option, [checking and restarting the companion](docs/setup.md#check-stop-and-start-the-companion), updating and uninstalling.
 
 </details>
 
