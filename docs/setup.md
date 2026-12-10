@@ -60,7 +60,7 @@ The companion and its login item are installed for your user only, and the scrip
 | `--ref REF` | Builds that tag or commit of the public repository instead of its latest code. It works when the installer is piped into `bash` or run from a file saved by itself. In a checkout, the installer always builds the local source. |
 | `--help` | Lists the options. |
 
-If Apple's developer tools are missing, the script runs `xcode-select --install`. Choose **Install** in Apple's window. If the command line tools are already being installed, the script waits for that installation to finish. It checks every five seconds for up to 30 minutes. Full Xcode also satisfies the developer tools requirement. Press Ctrl+C to stop waiting.
+If Apple's developer tools are missing, the script runs `xcode-select --install`. Choose **Install** in Apple's window. Once macOS accepts the request, the script checks every five seconds for up to 30 minutes. Press Ctrl+C in Terminal to stop waiting. If the selected tools are incomplete or unusable, the script stops. Finish any installation already open or repair the tools, then rerun the script. A working full Xcode installation also satisfies the developer-tools requirement.
 
 If Cargo is unavailable, the installer runs `brew install rust` when Homebrew is installed. Otherwise it downloads `rustup-init` 1.29.0 from `static.rust-lang.org` and runs it after checking its SHA-256 against the value in the script. Rustup installs stable Rust with the minimal profile and leaves your shell profile alone. It uses `~/.rustup` and `~/.cargo` by default, or `RUSTUP_HOME` and `CARGO_HOME` if set. On later runs, the installer looks for Cargo in `~/.cargo/bin`, or in `$CARGO_HOME/bin` if set, when Cargo is off your `PATH`.
 
