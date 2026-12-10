@@ -174,9 +174,12 @@ EOF
     if (trap '' INT TERM; exec mkdir -- "$requested_lock"); then
       lock="$requested_lock"
     fi
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
-    if [[ "$cancellation" -ne 0 ]]; then exit "$cancellation"; fi
+    trap 'trap "" INT TERM; exit 130' INT
+    trap 'trap "" INT TERM; exit 143' TERM
+    if [[ "$cancellation" -ne 0 ]]; then
+      trap '' INT TERM
+      exit "$cancellation"
+    fi
     if [[ -z "$lock" ]]; then
       if [[ -d "$requested_lock" ]]; then
         printf '%s\n' 'If no BusyMon install or uninstall is running, remove the empty lock with:' >&2
@@ -341,8 +344,8 @@ EOF
     if [[ "$dry_run" == no ]]; then
       staged='' previous_binary='' previous_plist='' previous_program='' changed=no was_loaded=no lock='' download_dir=''
       trap 'status=$?; trap "" INT TERM; if ! cleanup_prebuilt "$status" && [[ "$status" -eq 0 ]]; then status=1; fi; exit "$status"' EXIT
-      trap 'exit 130' INT
-      trap 'exit 143' TERM
+      trap 'trap "" INT TERM; exit 130' INT
+      trap 'trap "" INT TERM; exit 143' TERM
     fi
     if [[ "$uninstall" == yes ]]; then
       if [[ "$dry_run" == no ]]; then acquire_lifecycle_lock; fi
