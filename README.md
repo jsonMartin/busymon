@@ -196,7 +196,7 @@ Coming soon: Linux and Windows support. After that: managing pages on the Bar it
 
 ## Contributing
 
-Feedback and bug reports are welcome in Issues. [CONTRIBUTING.md](CONTRIBUTING.md) has the build and test commands.
+Feedback and bug reports are welcome in Issues. [CONTRIBUTING.md](CONTRIBUTING.md) covers build and test commands and how contributions are licensed.
 
 ## License
 
