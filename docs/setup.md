@@ -16,8 +16,8 @@ BusyMon has two parts. The **Bar app** draws the display on your BUSY Bar. The *
 | --- | --- |
 | A BUSY Bar | Connected to the Mac by USB, with HTTP API 27.12.0 or newer. A Bar with an older version refuses the app, so update the Bar's firmware first. BusyMon does not use Wi-Fi yet; see the [roadmap](../ROADMAP.md). |
 | An Apple Silicon Mac | Intel Macs are not supported. Linux and Windows companions are on the [roadmap](../ROADMAP.md). |
-| A Rust toolchain | The companion is built from source with Cargo. Prebuilt downloads are unavailable. Rust 1.88 or newer is required. |
-| Apple's command line developer tools | Install them with `xcode-select --install`. |
+| A Rust toolchain | The companion is built from source with Cargo. Prebuilt downloads are unavailable. Rust 1.88 or newer is required. The installer installs Rust if it is missing. |
+| Apple's command line developer tools | The installer asks macOS to install them if they are missing. You can also run `xcode-select --install` yourself. |
 
 No Mac nearby? The Bar app runs by itself in [DEMO](configuration.md#demo-and-no-mac) with simulated readings.
 
@@ -45,22 +45,26 @@ If you have a checkout, run the installer from its top folder instead, and it bu
 
 The installer:
 
-1. Checks for Apple's command line developer tools and Cargo, and tells you what is missing.
-2. Builds `busymon-companion` with `cargo install --locked` and puts it in `~/.local/bin`. The first run also downloads the companion's dependencies, which takes longer depending on your connection. Once they are downloaded, a clean build took 3.4 to 4.4 seconds on the Apple Silicon Mac it was tested on.
+1. Checks for Apple's command line developer tools and Rust, and sets up whichever is missing, as described below.
+2. Builds `busymon-companion` with `cargo install --locked` and puts it in `~/.local/bin`. The first run also downloads the companion's dependencies.
 3. Sets the companion to start at login. See [Start at login](#start-at-login).
 
-It installs for your user only and refuses to run as root. Read it first if you like; it is one file, [`install.sh`](../install.sh).
+The companion and its login item are installed for your user only, and the script refuses to run as root. Apple's developer tools, if they are needed, are installed system-wide by Apple's own installer. You can read the script in [`install.sh`](../install.sh).
 
 | Option | What it does |
 | --- | --- |
 | `--dry-run` | Prints the commands it would run and the login item it would write, and changes nothing. |
 | `--prefix DIR` | Installs under `DIR`, an absolute path, instead of `~/.local`. The command lands in `DIR/bin`. |
-| `--no-autostart` | Installs the command only, and removes the login item if an earlier run created it. You start the companion yourself. |
+| `--no-autostart` | Installs the command only, and removes the login item for that install path if an earlier run created it. You start the companion yourself. If you installed with `--prefix DIR`, pass the same `--prefix DIR` here, or the existing login item is left in place and the installer says so. |
 | `--uninstall` | Removes the command and the login item. Needs Cargo. |
 | `--ref REF` | Builds that tag or commit of the public repository instead of its latest code. It works when the installer is piped into `bash` or run from a file saved by itself. In a checkout, the installer always builds the local source. |
 | `--help` | Lists the options. |
 
-What the installer does about Rust: if Cargo is missing and Homebrew is installed, it says so and runs `brew install rust`. Without Homebrew it points you to [rustup](https://rustup.rs/) and stops. It never installs Homebrew or rustup for you, and it never pipes another project's script into a shell.
+If Apple's developer tools are missing, the script runs `xcode-select --install`. Choose **Install** in Apple's window. If the command line tools are already being installed, the script waits for that installation to finish. It checks every five seconds for up to 30 minutes. Full Xcode also satisfies the developer tools requirement. Press Ctrl+C to stop waiting.
+
+If Cargo is unavailable, the installer runs `brew install rust` when Homebrew is installed. Otherwise it downloads `rustup-init` 1.29.0 from `static.rust-lang.org` and runs it after checking its SHA-256 against the value in the script. Rustup installs stable Rust with the minimal profile and leaves your shell profile alone. It uses `~/.rustup` and `~/.cargo` by default, or `RUSTUP_HOME` and `CARGO_HOME` if set. On later runs, the installer looks for Cargo in `~/.cargo/bin`, or in `$CARGO_HOME/bin` if set, when Cargo is off your `PATH`.
+
+To remove Rust that the installer set up this way, uninstall the companion first, then run `"${CARGO_HOME:-$HOME/.cargo}/bin/rustup" self uninstall` with the same `CARGO_HOME` and `RUSTUP_HOME` you used to install it.
 
 The companion links [macmon](https://crates.io/crates/macmon) in as a library, so there is no separate `macmon` to install.
 
@@ -94,6 +98,21 @@ The installer sets this up unless you pass `--no-autostart`. It creates one per-
 ```
 
 The installer prints the path before it writes the file, loads it with `launchctl`, and touches no other login item. The login item restarts the companion if it stops, and discards the companion's terminal output. To watch that output, see [Troubleshooting](troubleshooting.md#start-at-login-does-not-start-it).
+
+### Check, stop and start the companion
+
+Because the login item restarts the companion whenever it exits, quitting it with `kill` or Activity Monitor only restarts it. Use `launchctl` instead:
+
+| To | Run |
+| --- | --- |
+| Check that it is running | `launchctl print gui/$(id -u)/io.github.jsonmartin.busymon-companion \| grep 'state ='`, which shows `state = running` |
+| Restart it | `launchctl kickstart -k gui/$(id -u)/io.github.jsonmartin.busymon-companion` |
+| Stop it until you log in again | `launchctl bootout gui/$(id -u)/io.github.jsonmartin.busymon-companion` |
+| Start it again after stopping it | `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.github.jsonmartin.busymon-companion.plist` |
+
+After `bootout`, the companion starts again at your next login. If `bootstrap` right after `bootout` reports error 5, wait a second and run it again. To remove the login item, run the installer with `--no-autostart` and the same `--prefix DIR` you used to install it, if any.
+
+Once the Bar is connected and the companion has verified the USB link, it listens on the Mac's side of that link, `10.0.4.21:47210`, and `lsof -nP -iTCP:47210 -sTCP:LISTEN` shows it. Without the Bar, a running companion retries every 5 seconds and has no listening port.
 
 ## Update
 

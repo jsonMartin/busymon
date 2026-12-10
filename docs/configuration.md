@@ -33,6 +33,8 @@ BusyMon has nine pages. Each page has a layout and a widget for each slot in tha
 
 A 2 x 2 grid holds single-reading widgets. If a grid page contains a widget with more than one series (network, SSD, temperatures, fans, per-core CPU or power split), BusyMon shows that page as four columns instead.
 
+In **Display**, **Show percent** is off by default. On three-column pages, CPU, GPU and RAM readings omit `%`, and Power shows whole watts without `W`. The widgets use `CPU`, `GPU`, `RAM` and `PWR` when the label and reading fit. Three-digit readings use a one-letter label, such as `C 100` or `P 145`. Turn **Show percent** on to use one-letter labels with `%` for CPU, GPU and RAM and `W` for Power.
+
 Out of the box:
 
 | Page | Layout | Widgets |
@@ -63,13 +65,15 @@ Any widget can go in any slot. A slot can also be **Empty**.
 | RAM | Memory used, as Activity Monitor reports it, or memory pressure. Choose with the widget's **Reading** setting. |
 | Memory pressure | The system's memory pressure reading |
 | Power | System power in watts, or chip power when system power is unavailable |
-| Power split | Power by component |
+| Power split | CPU, GPU and Neural Engine power, plus total system power (**P**). **P** replaces the DRAM column (**D**) from 1.0.0. |
 | SSD | Read and write rates |
 | Temperatures | CPU and GPU temperatures |
 | Fans | Fan speeds |
 | Network | Receive and transmit rates |
 
 Which readings are available depends on your Mac. See [Readings on a Mac](companion.md#readings-on-a-mac). A series with no readings has no graph, and missing samples leave gaps in a graph.
+
+The Power split total uses a fixed ceiling in watts. BusyMon uses Apple's measured wall power under test load when the Mac model and chip match a published configuration. Otherwise it estimates from the MacBook Air model or Apple M-series chip tier, with a 150 W default for unknown hardware, older feeds without a fixed scale, and DEMO. Wattage readings at or above the ceiling fill all ten rows. Available load and adapter wattage can vary. Compact Power split tiles label the busiest component. CPU, GPU and Neural Engine each use a 60 W scale. The standalone Power widget uses 250 W.
 
 Each widget has a **Show widget** switch. Turning it off clears the slots assigned to that widget. A RAM slot whose **Reading** is memory pressure still follows RAM's switch and uses the memory pressure colors. A page with no widgets left is skipped.
 
@@ -111,6 +115,7 @@ Each widget has a **Color mode**:
 | Fixed | One color you choose. A widget with two series, such as network, uses it for the first series and a color derived from it for the second. |
 | Thresholds | Your own low, mid and high colors, with the levels where mid and high start. The shading follows them. |
 | System state | RAM and memory pressure only: follow the system's reported pressure level |
+| Per part | Each part of the Power split widget has its own color. **Thresholds** colors the readings by level. The graphs keep their part colors. |
 
 Defaults for each widget:
 
@@ -123,12 +128,12 @@ Defaults for each widget:
 | Memory pressure | System state | 60% | 85% |
 | Temperatures | Thresholds | 70 °C | 85 °C |
 | Power | Fixed | 150 W | 250 W |
-| Power split | Fixed | 30 W | 50 W |
+| Power split | Per part | 30 W | 50 W |
 | SSD | Fixed | 100 MB/s | 200 MB/s |
 | Network | Fixed | 500 kB/s | 1500 kB/s |
 | Fans | Fixed | 2000 RPM | 3000 RPM |
 
-A widget's levels apply only while its color mode is **Thresholds** or **Usage gradient**. For a widget that defaults to Fixed or System state, switch the mode first.
+A widget's levels apply only while its color mode is **Thresholds** or **Usage gradient**. Switch to one of those modes before adjusting a widget that starts in another mode.
 
 On network, SSD and temperature pages, thresholds color only the readings, so each line keeps its own color.
 
@@ -141,7 +146,7 @@ BusyMon rotates pages every five seconds by default. The **Rotation** settings a
 | **Rotate by** | Configured pages, widget pairs, or single widgets |
 | **Seconds per page** | 2 to 60 |
 
-You can also set the interval on the Bar. Press Start to turn rotation on, then turn the dial while **ROTATE ON** is showing: clockwise for a longer interval, counterclockwise for a shorter one, from 2 to 60 seconds. Each turn updates the notice and keeps it open for another moment. BusyMon remembers the dial setting when the notice closes or you press Back. Changing the interval in the Bar's settings replaces the dial setting.
+You can also set the interval on the Bar. Press Start and check the notice. If it says **ROTATE OFF**, press Start again. Turn the dial while **ROTATE ON** is showing. Turn clockwise for a longer interval or counterclockwise for a shorter one. The dial steps through 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45 and 60 seconds. Each turn updates the notice and keeps it open for another moment. BusyMon remembers the dial setting when the notice closes or you press Back. Changing the interval in the Bar's settings replaces the dial setting.
 
 ## Controls
 
