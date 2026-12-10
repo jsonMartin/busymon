@@ -33,7 +33,16 @@ export type WidgetSettings = {
   /** Network, SSD and temperatures only: show unit letters where they fit. */
   showUnits?: boolean;
 };
+export type AlertSettings = Readonly<{
+  enabled: boolean;
+  metric: "cpu" | "mem.pressure.level";
+  threshold: number;
+  sustain: number;
+  cooldown: number;
+  output: "led";
+}>;
 export type Settings = {
+  alerts: AlertSettings;
   pages: ConfiguredPage[];
   widgets: Record<Widget, WidgetSettings>;
   showPercent: boolean;
@@ -94,6 +103,25 @@ function usesMultipleSeries(widget: Slot | null): boolean {
   return isPaired(widget) || widget === "fans" || widget === "cores" || widget === "power_split";
 }
 
+function alertInteger(value: unknown, fallback: number, max: number): number | undefined {
+  if (value === undefined) return fallback;
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= max ? value : undefined;
+}
+
+function alertSettings(values: unknown): AlertSettings {
+  const config = record(values);
+  const metric = option(config.metric, ["cpu", "mem.pressure.level"] as const, "cpu");
+  const threshold = alertInteger(config.threshold, 90, 99);
+  const sustain = alertInteger(config.sustain, 30, 600);
+  const cooldown = alertInteger(config.cooldown, 60, 600);
+  return {
+    enabled: config.enabled === true && (config.metric === undefined || config.metric === metric) &&
+      threshold !== undefined && sustain !== undefined && cooldown !== undefined &&
+      (config.output === undefined || config.output === "led"),
+    metric, threshold: threshold ?? 90, sustain: sustain ?? 30, cooldown: cooldown ?? 60, output: "led",
+  };
+}
+
 export function normalizeSettings(values: unknown = {}): Settings {
   const root = record(values);
   const widgets = { ...WIDGET_DEFAULTS };
@@ -144,6 +172,7 @@ export function normalizeSettings(values: unknown = {}): Settings {
   const dwell = typeof rotation.dwell === "number" && Number.isInteger(rotation.dwell) &&
     rotation.dwell >= 2 && rotation.dwell <= 60 ? rotation.dwell : 5;
   return {
+    alerts: alertSettings(root.alerts),
     widgets,
     pages,
     showPercent: record(root.display).show_percent === true,
