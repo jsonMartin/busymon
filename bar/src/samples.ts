@@ -242,8 +242,10 @@ export class SampleWindow {
       throw new Error("Unsupported sample version or step");
     }
     if (cursor(data.epoch) !== this.catalogue.epoch) {
-      this.catalogue = undefined;
-      this.reset();
+      if (arrivedAt !== undefined) {
+        this.catalogue = undefined;
+        this.reset();
+      }
       return false;
     }
 
@@ -261,7 +263,7 @@ export class SampleWindow {
     }
     if (this.cols && !sameIds(this.cols, cols)) {
       // Rows from a different projection cannot supply an incremental window.
-      this.reset();
+      if (arrivedAt !== undefined) this.reset();
       return false;
     }
 

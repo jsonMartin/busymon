@@ -149,6 +149,20 @@ test("a cursor that expired cooldown before an epoch change cannot restart it", 
   expect(at(5, 0.98, [], 0, 2)?.last).toBe(5);
 });
 
+test("a queued cue cannot carry an already expired cooldown into a new epoch", () => {
+  const { at, evaluator, feed, ids } = fixture({ ...cpuRule, sustain: 1, cooldown: 2 });
+  at(1, 0.8);
+  at(2, 0.98);
+  const cue = at(3, 0.98)!;
+  expect(at(5, 0.98, [[4, 0.98]])).toBeUndefined();
+  expect(evaluator.cueStarted(cue)).toBe(true);
+
+  feed.acceptCatalogue(catalogue(2, ids));
+  at(1, 0.8, [], 0, 2);
+  expect(at(2, 0.98, [], 0, 2)).toBeUndefined();
+  expect(at(3, 0.98, [], 0, 2)?.last).toBe(3);
+});
+
 test("only the same reply's valid intervening high bridges one missed poll", () => {
   for (const [rows, expected] of [[[[6, 0.95]], 8], [[], undefined], [[[6, 0.9]], undefined]] as const) {
     const { at } = fixture();
@@ -215,6 +229,22 @@ test("late arrivals use Mac-reported age, with a strict 3000 ms boundary", () =>
     expect(feed.sampleTime).toBe(2_000);
     expect(feed.url()).toEndWith("&after=2");
   }
+});
+
+test("a late epoch change preserves widget readings and history until a timely reply", () => {
+  const ids = ["cpu"];
+  const feed = windowFor(ids);
+  feed.accept(snapshot(1, 4, ids, [0.8], [[4, 0.8]]), 1_000);
+  const newerEpoch = snapshot(2, 1, ids, [0.98], [[1, 0.98]]);
+
+  expect(feed.accept(newerEpoch, undefined)).toBe(false);
+  expect(feed.url()).toEndWith("&after=4");
+  expect(feed.frame(3_600).current).toEqual([0.8]);
+  expect(feed.frame(3_600).history.at(-1)).toEqual([4, 0.8]);
+  expect(feed.frame(4_000).current).toBeUndefined();
+
+  expect(feed.accept(newerEpoch, 4_000)).toBe(false);
+  expect(feed.metrics.size).toBe(0);
 });
 
 test("null or stale input disarms until a fresh clear", () => {

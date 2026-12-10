@@ -111,6 +111,13 @@ function main(): void {
   async function paint(now: number): Promise<void> {
     if (chimeStopPending) await stopCancelledChime();
     if (stopped || !settings || alertTimer !== undefined) return;
+    if (displayUncertain) {
+      // A selective clear fails if any of its IDs are absent after a failed draw.
+      await device.DisplayClear({ application_name });
+      displayed = undefined;
+      displayUncertain = false;
+      if (stopped) return;
+    }
     const revision = alertRevision;
     const rule = settings.alerts;
     const event = pendingAlert;
@@ -136,29 +143,38 @@ function main(): void {
       : renderTiles((demo ?? samples).frame(now), page, settings.widgets, {
         demo: demo !== undefined, alternateRamPressure, showPercent: settings.showPercent,
       });
-    const replaceLayout = pulse !== undefined || displayUncertain || previous !== layout;
+    const replaceLayout = pulse !== undefined || previous !== layout;
     const elements = tiles.filter(({ data }, index) => replaceLayout || displayed?.tiles[index] !== data);
     if (!elements.length) return;
     const badge = demo ? tiles[tiles.length - 1] : undefined;
     if (badge && !elements.includes(badge)) elements.push(badge);
-    const oldCount = displayUncertain ? TILE_IDS.length : displayed?.tiles.length ?? 0;
-    if (pulse) {
+    const oldCount = displayed?.tiles.length ?? 0;
+    await device.DisplayDraw({ application_name, priority: 50, elements });
+    if (pulse && !stopped && revision === alertRevision) {
       alertTimer = setTimeout(() => {
         alertTimer = undefined;
         redraw();
       }, ALERT_CUE_SECONDS * 1_000);
     }
-    await device.DisplayDraw({ application_name, priority: 50, elements });
     // With no app tiles on screen, the firmware inserts its own Loading message.
     if (!stopped && oldCount > tiles.length) {
       await device.DisplayClear({ application_name, element_ids: TILE_IDS.slice(tiles.length, oldCount) });
     }
     displayed = { layout, tiles: tiles.map(({ data }) => data) };
-    displayUncertain = false;
     if (pulse && rule.output === "chime" && revision === alertRevision && alertTimer !== undefined) {
       if (chime !== undefined && chime !== "starting") clearTimeout(chime);
       chime = "starting";
-      await device.AudioPlay({ application_name, path: ALERT_CHIME }).catch(report);
+      try {
+        await device.AudioPlay({ application_name, path: ALERT_CHIME });
+      } catch (error) {
+        if (error instanceof Error && "status" in error && typeof error.status === "number" &&
+            error.status >= 400 && error.status < 500) {
+          // AudioStop is global. A rejected play leaves no BusyMon chime to stop.
+          chime = undefined;
+          chimeStopPending = false;
+        }
+        report(error);
+      }
       if (chime === "starting") chime = setTimeout(() => { chime = undefined; }, CHIME_WINDOW_MS);
     }
   }

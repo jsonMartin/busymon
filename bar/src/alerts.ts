@@ -56,7 +56,10 @@ export class AlertEvaluator {
   cueStarted(event: AlertEvent): boolean {
     if (this.pending !== event) return false;
     this.pending = undefined;
-    this.cooldown = { epoch: event.epoch, until: event.last + this.rule.cooldown };
+    const until = event.last + this.rule.cooldown;
+    if (this.seen?.epoch === event.epoch && this.seen.last < until) {
+      this.cooldown = { epoch: event.epoch, until };
+    }
     return true;
   }
 

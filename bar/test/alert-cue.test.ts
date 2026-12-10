@@ -44,8 +44,8 @@ function alertApp(initial: Partial<typeof alert> = {}) {
   let gpu = 0.1;
   let pressure: number | null = 1;
   let nextSample: Promise<void> | undefined;
-  let nextDraw: Promise<void> | undefined;
-  let nextPlay: Promise<void> | undefined;
+  let nextDraw: Promise<void | Response> | undefined;
+  let nextPlay: Promise<void | Response> | undefined;
   let poll = () => {};
   let close = () => {};
   let options = { ...alert, ...initial };
@@ -79,7 +79,8 @@ function alertApp(initial: Partial<typeof alert> = {}) {
       const { elements } = await request.json() as { elements: XpmBitmapElement[] };
       const gate = nextDraw;
       nextDraw = undefined;
-      await gate;
+      const rejected = await gate;
+      if (rejected) return rejected;
       for (const element of elements) {
         display.set(element.id, element);
         if (element.timeout) {
@@ -106,8 +107,9 @@ function alertApp(initial: Partial<typeof alert> = {}) {
     if (url.pathname === "/api/audio/play" && request.method === "POST") {
       audio.push(await request.json());
       outputs.push("play");
-      await nextPlay;
-      return Response.json({ result: "OK" });
+      const gate = nextPlay;
+      nextPlay = undefined;
+      return (await gate) ?? Response.json({ result: "OK" });
     }
     if (url.pathname === "/api/audio/play" && request.method === "DELETE") {
       outputs.push("stop");
@@ -120,8 +122,8 @@ function alertApp(initial: Partial<typeof alert> = {}) {
     display, pulses, projections, errors, audio, outputs, closed: unbound.promise,
     back: () => close(),
     holdSample: (gate: Promise<void>) => { nextSample = gate; },
-    holdDraw: (gate: Promise<void>) => { nextDraw = gate; },
-    holdPlay: (gate: Promise<void>) => { nextPlay = gate; },
+    holdDraw: (gate: Promise<void | Response>) => { nextDraw = gate; },
+    holdPlay: (gate: Promise<void | Response>) => { nextPlay = gate; },
     setOptions: (values: Partial<typeof alert>) => { options = { ...options, ...values }; },
     advance: async (at: number, cursor: number, value: number, pressureLevel: number | null = 1) => {
       now = at;
@@ -207,6 +209,50 @@ test("an output edit cancels the LED cue and a later rule disable removes the re
     expect(app.projections.at(-1)?.searchParams.get("m")).toBe("gpu");
     expect(app.pulses).toHaveLength(1);
   } finally {
+    await app.dispose();
+  }
+});
+
+test("a failed draw recovers without clearing guessed tile IDs or missing the next chime", async () => {
+  const app = alertApp({ output: "chime" });
+  try {
+    await import("../src/main?cue-after-failed-draw");
+    await Bun.sleep(0);
+    expect([...app.display.keys()]).toEqual([TILE_IDS[0]]);
+
+    app.holdDraw(Promise.resolve(Response.json({ error: "Draw conflict" }, { status: 409 })));
+    await app.advance(1_000, 2, 0.95);
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Draw conflict"]);
+    await app.advance(2_000, 3, 0.95);
+
+    expect(app.outputs).toEqual(["clear", "pulse", "play"]);
+    expect(app.display.get(TILE_IDS[0])).toEqual(expectedPulse);
+    expect(app.audio).toEqual([chimeRequest]);
+    expect(app.errors).toHaveLength(1);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test("a cue whose draw takes longer than two seconds still becomes visible and plays its chime", async () => {
+  const app = alertApp({ output: "chime" });
+  const drawing = Promise.withResolvers<void>();
+  try {
+    await import("../src/main?slow-cue-draw");
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    app.holdDraw(drawing.promise);
+    await app.advance(2_000, 3, 0.95);
+    await Bun.sleep(2_050);
+    expect(app.outputs).toEqual([]);
+
+    drawing.resolve();
+    await Bun.sleep(0);
+    expect(app.display.get(TILE_IDS[0])).toEqual(expectedPulse);
+    expect(app.outputs).toEqual(["pulse", "play"]);
+    expect(app.audio).toEqual([chimeRequest]);
+  } finally {
+    drawing.resolve();
     await app.dispose();
   }
 });
@@ -312,6 +358,32 @@ test.each(["settings", "short Back"])("%s stops an in-flight chime after play se
     expect(app.errors).toEqual([]);
   } finally {
     playing.resolve();
+    await app.dispose();
+  }
+});
+
+test.each(["before", "after"])("a rejected chime does not stop other audio when Back comes %s the response", async (when) => {
+  const app = alertApp({ output: "chime" });
+  const playing = Promise.withResolvers<Response>();
+  try {
+    await import(`../src/main?audio-rejected-${when}`);
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    app.holdPlay(playing.promise);
+    await app.advance(2_000, 3, 0.95);
+    expect(app.outputs).toEqual(["pulse", "play"]);
+
+    if (when === "before") app.back();
+    playing.resolve(Response.json({ error: "Missing chime" }, { status: 404 }));
+    if (when === "after") {
+      await Bun.sleep(0);
+      app.back();
+    }
+    await app.closed;
+    expect(app.outputs).toEqual(["pulse", "play", "clear"]);
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Missing chime"]);
+  } finally {
+    playing.resolve(Response.json({ result: "OK" }));
     await app.dispose();
   }
 });

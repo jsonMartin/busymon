@@ -70,7 +70,8 @@ test("Back clears only BusyMon's tiles while the companion request is still stal
   const unbound = Promise.withResolvers<void>();
   const requests: string[] = [];
   const errors: string[] = [];
-  let clear: { owner: unknown; ids: unknown } | undefined;
+  const otherApp = "io.github.example.other";
+  const display = new Map<string, Set<string>>([[otherApp, new Set([TILE_IDS[0]])]]);
   let input: (event: { key: string; action: string }) => void = () => {};
 
   firmware.__BUSY_ADDR__ = "localhost";
@@ -87,12 +88,25 @@ test("Back clears only BusyMon's tiles while the companion request is still stal
     requests.push(`${request.method} ${url.pathname}`);
     if (url.pathname === "/v2/samples") return companion.promise;
     if (url.pathname === "/api/display/draw" && request.method === "POST") {
+      const { application_name, elements } = await request.json() as {
+        application_name: string; elements: { id: string }[];
+      };
       firstDraw.resolve();
-      return draw.promise;
+      const response = await draw.promise;
+      if (response.ok) display.set(application_name, new Set(elements.map(({ id }) => id)));
+      return response;
     }
     if (url.pathname === "/api/display/draw" && request.method === "DELETE") {
-      const body = await request.json();
-      clear = { owner: body.application_name, ids: body.element_ids };
+      const { application_name, element_ids } = await request.json() as { application_name: string; element_ids?: string[] };
+      const owned = display.get(application_name);
+      if (element_ids) {
+        if (element_ids.some((id) => !owned?.has(id))) {
+          return Response.json({ error: "one of element_ids is non-existent" }, { status: 400 });
+        }
+        for (const id of element_ids) owned?.delete(id);
+      } else {
+        display.delete(application_name);
+      }
       return Response.json({ result: "OK" });
     }
     throw new Error(`Unexpected request ${request.method} ${request.url}`);
@@ -113,7 +127,9 @@ test("Back clears only BusyMon's tiles while the companion request is still stal
 
     draw.resolve(Response.json({ result: "OK" }));
     await unbound.promise;
-    expect(clear).toEqual({ owner: manifest.id, ids: [...TILE_IDS] });
+    expect(display.get(manifest.id)?.size ?? 0).toBe(0);
+    expect(display.get(otherApp)).toEqual(new Set([TILE_IDS[0]]));
+    expect(errors).toEqual([`${manifest.id}: Companion request timed out`]);
 
     companion.resolve(Response.json(feed(1, 1, columns(0.75, 50), [[1, ...columns(0.75, 50)]])));
     await Bun.sleep(0);
