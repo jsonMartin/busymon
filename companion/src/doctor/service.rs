@@ -82,7 +82,14 @@ fn disabled(host: &mut impl Host, domain: &str) -> Option<bool> {
     }
 }
 
-fn agent(report: &mut Report, host: &mut impl Host, local: &Local<'_>, job: &Job, domain: &str) {
+fn agent(
+    report: &mut Report,
+    host: &mut impl Host,
+    local: &Local<'_>,
+    job: &Job,
+    domain: &str,
+    processes: &[Process],
+) {
     let name = "Automatic start";
     let Some(home) = local.home else {
         report.add(
@@ -124,10 +131,10 @@ fn agent(report: &mut Report, host: &mut impl Host, local: &Local<'_>, job: &Job
         &["-extract", "ProgramArguments.0", "raw", "-o", "-", &path],
         None,
     );
-    match command {
+    let program = match command {
         Ok(result) if result.code == Some(0) && result.stdout.trim_end().starts_with('/') => {
             match host.canonical(result.stdout.trim_end()) {
-                Ok(_) => {}
+                Ok(program) => program,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     report.add(
                         name,
@@ -163,7 +170,22 @@ fn agent(report: &mut Report, host: &mut impl Host, local: &Local<'_>, job: &Job
             "Enable the login item in System Settings, then rerun the installer with the original prefix."),
         (Job::Absent | Job::Stopped, _) =>
             report.add(name, Verdict::Fail, "Configured LaunchAgent is unloaded or stopped", REPAIR),
-        (Job::Running(pid), Some(false)) => report.add(name, Verdict::Pass, format!("GUI job PID {pid} is running"), ""),
+        (Job::Running(pid), Some(false)) => {
+            let executable = host.executable(*pid);
+            let companion_path = |path: &str| {
+                local.invoked == Some(path)
+                    || Path::new(path).file_name().is_some_and(|name| name == "busymon-companion")
+            };
+            if !companion_path(&program) || executable.as_deref().is_ok_and(|path| !companion_path(path)) {
+                report.add(name, Verdict::Fail, format!("GUI job PID {pid} does not run the configured companion"), REPAIR);
+            } else if executable.as_deref().is_ok_and(|path| path == program.as_str())
+                && processes.iter().any(|process| process.pid == *pid && process.path == program)
+            {
+                report.add(name, Verdict::Pass, format!("GUI job PID {pid} is running the configured companion"), "");
+            } else {
+                report.add(name, Verdict::Unknown, format!("Could not identify the companion service for GUI job PID {pid}"), SESSION);
+            }
+        }
         _ => report.add(name, Verdict::Unknown, "GUI job or login-item state is inconclusive", SESSION),
     }
 }
@@ -276,16 +298,16 @@ pub(super) fn inspect(
 ) -> Option<Listener> {
     let domain = format!("gui/{}", local.uid);
     let job = job(host, &domain);
-    agent(report, host, local, &job, &domain);
     let (processes, complete) = processes(host, local);
-    let selector = format!("-iTCP:{PORT}");
+    agent(report, host, local, &job, &domain, &processes);
+    let selector = format!("-i4TCP:{PORT}");
     let output = host.command(
         LSOF,
         &["-nP", "-a", &selector, "-sTCP:LISTEN", "-Fpun"],
         Some(Duration::from_secs(1)),
     );
     let endpoint = format!("{HOST}:{PORT}");
-    // A wildcard listener can occupy the USB endpoint without binding to its address explicitly.
+    // Only an IPv4 wildcard can compete with the exact USB listener.
     let wildcard = format!("*:{PORT}");
     let candidates = output.as_ref().ok().and_then(sockets).map(|sockets| {
         sockets

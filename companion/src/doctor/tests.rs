@@ -4,7 +4,7 @@ use crate::usb::{BAR, HOST};
 use macos::Capture;
 use std::error::Error;
 use std::io;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const HOME: &str = "/fixture/home";
 const BIN: &str = "/fixture/install & test/bin/busymon-companion";
@@ -21,6 +21,7 @@ struct Os {
     processes: Vec<(u32, &'static str, Vec<&'static str>)>,
     listener: Option<(u32, u32)>,
     listener_host: &'static str,
+    ipv6_wildcard: bool,
     inbound: Option<(u32, u32)>,
     first_empty: bool,
     policy: &'static str,
@@ -40,6 +41,7 @@ impl Default for Os {
             processes: vec![(15, BIN, vec![BIN, "doctor"]), (77, BIN, vec![BIN])],
             listener: Some((77, 501)),
             listener_host: "10.0.4.21",
+            ipv6_wildcard: false,
             inbound: Some((77, 501)),
             first_empty: false,
             policy: "allow",
@@ -81,6 +83,7 @@ impl Host for Os {
         let result = match (path, args) {
             ("/bin/launchctl", ["print", service]) if *service == format!("gui/501/{LABEL}") => {
                 match self.gui {
+                    "timed out" => return Err(io::ErrorKind::TimedOut.into()),
                     "absent" => Capture {
                         code: Some(113),
                         stderr: format!(
@@ -112,11 +115,25 @@ impl Host for Os {
                     .collect::<Vec<_>>()
                     .join("\n"),
             ),
-            ("/usr/sbin/lsof", ["-nP", "-a", "-iTCP:47210", "-sTCP:LISTEN", "-Fpun"]) => {
+            (
+                "/usr/sbin/lsof",
+                [
+                    "-nP",
+                    "-a",
+                    selector @ ("-iTCP:47210" | "-i4TCP:47210"),
+                    "-sTCP:LISTEN",
+                    "-Fpun",
+                ],
+            ) => {
                 assert_eq!(timeout, Some(Duration::from_secs(1)));
-                self.listener.map_or_else(no_socket, |(pid, uid)| {
+                let mut result = self.listener.map_or_else(no_socket, |(pid, uid)| {
                     socket(pid, uid, &format!("{}:47210", self.listener_host))
-                })
+                });
+                if self.ipv6_wildcard && *selector == "-iTCP:47210" {
+                    result.code = Some(0);
+                    result.stdout.push_str("p81\nu501\nf12\nn*:47210\n");
+                }
+                result
             }
             (
                 "/usr/sbin/lsof",
@@ -207,6 +224,7 @@ impl Host for Os {
 
 struct Wire {
     link: &'static str,
+    transport: &'static [u8],
     mac: &'static str,
     inventory: Option<Vec<u8>>,
     version: &'static str,
@@ -219,6 +237,7 @@ impl Default for Wire {
             format!(r#"{{"apps":[{{"id":"{APP}","version":"1.0.0","api_version":"27.12.0"}}]}}"#);
         Self {
             link: "present",
+            transport: br#"{"type":"usb"}"#,
             mac: "AA:BB:CC:DD:EE:FF",
             inventory: Some(app.into_bytes()),
             version: "27.16.0",
@@ -247,7 +266,7 @@ impl UsbProbe for Wire {
         match path {
             "/api/transport" => {
                 assert_eq!(limit, 4096);
-                Ok(br#"{"type":"usb"}"#.to_vec())
+                Ok(self.transport.to_vec())
             }
             "/api/status/device" => {
                 assert_eq!(limit, 4096);
@@ -382,6 +401,14 @@ fn doctor_reports_configured_stopped_disabled_missing_and_unknown_jobs() {
             2,
             "Retry in the user's logged-in session",
         ),
+        (
+            Os {
+                gui: "timed out",
+                ..Os::default()
+            },
+            2,
+            "UNKNOWN Automatic start:",
+        ),
     ] {
         let mut host = host;
         let lines = verify(
@@ -505,16 +532,28 @@ fn doctor_reports_inconclusive_process_and_listener_ownership() {
 
 #[test]
 fn doctor_blocks_dependent_gets_after_usb_failure_or_uncertainty() {
-    for (link, mac, status, verdict, requests) in [
-        ("missing", "", 1, "FAIL", 0),
-        ("error", "", 2, "UNKNOWN", 0),
-        ("ambiguous", "", 2, "UNKNOWN", 0),
-        ("present", "", 2, "UNKNOWN", 2),
-        ("present", "aa:bb:cc:dd:ee:zz", 2, "UNKNOWN", 2),
-        ("present", "12:34:56:78:9a:bc", 1, "FAIL", 2),
+    let usb_transport = Wire::default().transport;
+    for (link, transport, mac, status, verdict, requests) in [
+        ("missing", usb_transport, "", 1, "FAIL", 0),
+        ("error", usb_transport, "", 2, "UNKNOWN", 0),
+        ("ambiguous", usb_transport, "", 2, "UNKNOWN", 0),
+        ("present", br#"{"type":"wifi"}"#, "", 1, "FAIL", 1),
+        ("present", br#"{"type":"other"}"#, "", 2, "UNKNOWN", 1),
+        ("present", br#"{"type":"#, "", 2, "UNKNOWN", 1),
+        ("present", usb_transport, "", 2, "UNKNOWN", 2),
+        (
+            "present",
+            usb_transport,
+            "aa:bb:cc:dd:ee:zz",
+            2,
+            "UNKNOWN",
+            2,
+        ),
+        ("present", usb_transport, "12:34:56:78:9a:bc", 1, "FAIL", 2),
     ] {
         let mut usb = Wire {
             link,
+            transport,
             mac,
             ..Wire::default()
         };
@@ -734,6 +773,61 @@ fn doctor_does_not_treat_a_configured_wrapper_as_the_companion() {
     };
     let report = verify(&mut host, &mut Wire::default(), 1, &["FAIL USB listener:"]);
     assert!(!report.contains("PASS Companion process:"), "{report}");
+}
+
+#[test]
+fn doctor_rejects_a_mismatched_gui_job_without_hiding_the_manual_listener() {
+    let mut host = Os {
+        gui: "state = running\npid = 81",
+        target: "/bin/sleep",
+        policy: "off",
+        ..Os::default()
+    };
+    host.processes
+        .push((81, "/bin/sleep", vec!["/bin/sleep", "1"]));
+    verify(
+        &mut host,
+        &mut Wire::default(),
+        1,
+        &[
+            "FAIL Automatic start: GUI job PID 81 does not run the configured companion",
+            "PASS USB listener: Manual listener",
+        ],
+    );
+}
+
+#[test]
+fn doctor_ignores_ipv6_wildcards_when_attributing_the_ipv4_listener() {
+    let mut host = Os {
+        ipv6_wildcard: true,
+        ..Os::default()
+    };
+    verify(
+        &mut host,
+        &mut Wire::default(),
+        0,
+        &["PASS USB listener: GUI listener"],
+    );
+}
+
+#[test]
+fn doctor_drains_os_query_pipes_and_applies_a_default_deadline() {
+    let mut host = SystemHost(Instant::now());
+    let output = host
+        .command(
+            "/bin/sh",
+            &[
+                "-c",
+                "/usr/bin/head -c 131072 /dev/zero; /usr/bin/head -c 131072 /dev/zero >&2",
+            ],
+            Some(Duration::from_secs(1)),
+        )
+        .unwrap();
+    assert_eq!(output.code, Some(0));
+    assert_eq!(output.stdout.len(), 131_072);
+    assert_eq!(output.stderr.len(), 131_072);
+    let error = host.command("/bin/sleep", &["3"], None).err().unwrap();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
 }
 
 #[test]

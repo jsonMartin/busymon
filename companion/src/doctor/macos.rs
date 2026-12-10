@@ -1,4 +1,4 @@
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -29,10 +29,18 @@ pub(super) trait Host {
 
 pub(super) struct SystemHost(pub Instant);
 
+const QUERY_TIMEOUT: Duration = Duration::from_secs(1);
+
 fn decode_path(path: PathBuf) -> io::Result<String> {
     path.into_os_string()
         .into_string()
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Path is not valid UTF-8"))
+}
+
+fn read_pipe(mut pipe: impl Read) -> io::Result<String> {
+    let mut text = String::new();
+    pipe.read_to_string(&mut text)?;
+    Ok(text)
 }
 
 impl Host for SystemHost {
@@ -42,6 +50,8 @@ impl Host for SystemHost {
         args: &[&str],
         timeout: Option<Duration>,
     ) -> io::Result<Capture> {
+        let start = Instant::now();
+        let timeout = timeout.unwrap_or(QUERY_TIMEOUT);
         let mut child = Command::new(path)
             .args(args)
             .env("LC_ALL", "C")
@@ -49,26 +59,36 @@ impl Host for SystemHost {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        if let Some(timeout) = timeout {
-            let start = Instant::now();
-            while child.try_wait()?.is_none() {
+        let stdout = child.stdout.take().expect("stdout is piped");
+        let stderr = child.stderr.take().expect("stderr is piped");
+        thread::scope(|scope| {
+            // A query can fill either pipe before it exits.
+            let stdout = scope.spawn(move || read_pipe(stdout));
+            let stderr = scope.spawn(move || read_pipe(stderr));
+            let status = loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => break Ok(status),
+                    Err(error) => break Err(error),
+                    Ok(None) => {}
+                }
                 let remaining = timeout.saturating_sub(start.elapsed());
                 if remaining.is_zero() {
-                    let _ = child.kill();
-                    child.wait()?;
-                    return Err(io::Error::new(
+                    break Err(io::Error::new(
                         io::ErrorKind::TimedOut,
-                        "Socket query timed out",
+                        format!("{path} query timed out"),
                     ));
                 }
                 thread::sleep(remaining.min(Duration::from_millis(5)));
+            };
+            if status.is_err() {
+                let _ = child.kill();
+                child.wait()?;
             }
-        }
-        let output = child.wait_with_output()?;
-        Ok(Capture {
-            code: output.status.code(),
-            stdout: String::from_utf8(output.stdout).map_err(io::Error::other)?,
-            stderr: String::from_utf8(output.stderr).map_err(io::Error::other)?,
+            Ok(Capture {
+                code: status?.code(),
+                stdout: stdout.join().expect("stdout reader panicked")?,
+                stderr: stderr.join().expect("stderr reader panicked")?,
+            })
         })
     }
 

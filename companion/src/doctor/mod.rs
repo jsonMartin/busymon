@@ -106,9 +106,13 @@ fn bar(report: &mut Report, probe: &mut impl UsbProbe) -> Option<Link> {
         }
         Err(error) => {
             let (verdict, next) = match error {
-                LinkError::Absent(_) | LinkError::Mismatch(_) => (
+                LinkError::Absent(_) => (
                     Verdict::Fail,
                     "Connect the Bar with a USB data cable and rerun.",
+                ),
+                LinkError::Mismatch(_) => (
+                    Verdict::Fail,
+                    "Check which device is using the USB link, disconnect competing adapters, and rerun.",
                 ),
                 LinkError::Ambiguous => {
                     (Verdict::Unknown, "Disconnect competing adapters and rerun.")

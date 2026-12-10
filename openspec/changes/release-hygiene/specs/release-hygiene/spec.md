@@ -16,7 +16,7 @@ After the current submission is accepted, the next catalog update SHALL verify i
 #### Scenario: Prepare the next controls entry
 
 - **WHEN** a new catalog update is prepared
-- **THEN** Carry forward all four fields, adjusting the text where the next build warrants it. The next catalog update requires a separate new PR, a new pinned source commit, a higher `version` in `appmeta/manifest.json`, and the changelog for that version. Keep the frozen v1.0.0 entry and submission untouched.
+- **THEN** Carry forward all four fields, adjusting the text where the next build warrants it. The next catalog update requires a separate new PR, a new pinned source commit, a higher `version` in `bar/src/appmeta/manifest.json`, and the changelog for that version. Keep the frozen v1.0.0 entry and submission untouched.
 
   Each catalog control SHALL be a string of 2–120 characters. Use `start`, `encoder`, `ok` and `back` under `controls`. Keep the text aligned with the input handler and user controls guide.
 
