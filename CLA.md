@@ -1,3 +1,5 @@
+Version 1.0
+
 BusyMon is distributed under GPL-3.0-only. Contributions are accepted
 under the Apache License 2.0. By signing through CLA Assistant, you
 agree that, for each contribution you submit to BusyMon:
@@ -12,5 +14,6 @@ agree that, for each contribution you submit to BusyMon:
    AI-tool output that you know or suspect reproduces existing code,
    is identified in the pull request with its source and license.
    You will not add or change a NOTICE file as part of a contribution.
+4. You are at least 18 years old.
 Because contributions are Apache-2.0 licensed, they may also be used
 in other products, including closed-source and commercial ones.
