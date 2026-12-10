@@ -136,15 +136,19 @@ main() {
     local sdk
     developer_dir="$(xcode-select -p 2>/dev/null)" || { developer_dir=''; return 1; }
     [[ -n "$developer_dir" ]] || return 1
-    [[ "$developer_dir" == /Library/Developer/CommandLineTools ]] || return 0
-    /usr/sbin/pkgutil --pkg-info=com.apple.pkg.CLTools_Executables >/dev/null 2>&1 || return 1
+    if [[ "$developer_dir" == /Library/Developer/CommandLineTools ]]; then
+      PATH="$PATH:/usr/sbin" pkgutil --pkg-info=com.apple.pkg.CLTools_Executables >/dev/null 2>&1 || return 1
+    fi
     sdk="$(xcrun --sdk macosx --show-sdk-path 2>/dev/null)" || return 1
-    [[ -d "$sdk" ]]
+    [[ -d "$sdk" ]] && xcrun --sdk macosx clang --version >/dev/null 2>&1
   }
 
   if ! tools_ready; then
     if [[ -n "$developer_dir" ]]; then
-      printf '%s\n' "Apple's command line developer tools installation is still in progress. The installer waits for it to finish."
+      # A selection and its receipt do not establish that an Apple installer is running.
+      fail "The selected Apple developer tools at $developer_dir are incomplete or unusable." \
+        "If an Apple tools installation is open, let it finish. Otherwise, reinstall Command Line Tools for Xcode from Apple Developer Downloads, or open Xcode to finish setup and select it in Xcode > Settings > Locations > Command Line Tools." \
+        "If you set DEVELOPER_DIR, clear or correct it. Then rerun this script."
     elif [[ "$dry_run" == yes ]]; then
       printf '%s\n' "Apple's command line developer tools are missing. The installer would open Apple's installer and wait for it:"
       show xcode-select --install

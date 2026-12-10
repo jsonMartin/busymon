@@ -21,12 +21,11 @@
   <a href="ROADMAP.md">Roadmap</a>
 </p>
 
-<!-- Hero. To use a video here, see docs/media/README.md. -->
 <p align="center">
-  <img alt="A 30-second tour of BusyMon on a BUSY Bar: CPU, GPU and RAM tiles, colors that follow utilization, custom threshold colors, the five layouts, automatic rotation, and RAM shown as memory used or memory pressure" src="docs/media/tour.gif" width="860">
+  <img alt="The three-column BusyMon display with CPU 61, GPU 63 and RAM 69 above colored history graphs" src="docs/media/screens/1.png" width="720">
 </p>
 
-<p align="center"><sub>The BusyMon promo video.</sub></p>
+<p align="center"><sub>The default three-column page with simulated readings. <a href="docs/media/tour.gif">Watch the BusyMon tour.</a></sub></p>
 
 > [!IMPORTANT]
 > **macOS on Apple Silicon is the only fully tested and supported platform. Linux and Windows support is coming soon and has not been fully tested yet.**
@@ -76,7 +75,7 @@ The installer builds `busymon-companion` with Cargo, puts it in `~/.local/bin`, 
 - Add `-s -- --dry-run` after `bash` to see everything it would do while changing nothing.
 - Add `-s -- --uninstall` after `bash` to remove it again.
 - Add `-s -- --no-autostart` after `bash` to run the companion yourself. If you installed with `--prefix DIR`, include the same `--prefix DIR` to remove its login item.
-- If Apple's developer tools are missing, the script opens Apple's installer. Choose **Install** in that window. The script also waits if an installation is already in progress.
+- If Apple's developer tools are missing, the script opens Apple's installer and waits for it to finish. Choose **Install** in that window, or press Ctrl+C in Terminal to stop waiting. If the selected tools are incomplete or unusable, finish the installation or repair the tools, then rerun the script.
 - If Cargo is missing, the script runs `brew install rust` when Homebrew is available. Otherwise, it installs Rust for your user with [rustup](https://rustup.rs/) 1.29.0 after verifying its SHA-256 against a pinned value. It leaves your shell profile alone.
 - Prefer to read it first? It is one file, [`install.sh`](install.sh). From the top folder of a checkout, `./install.sh` does the same and builds your local copy.
 - The Bar needs HTTP API 27.12.0 or newer. A Bar with older firmware refuses the app.
@@ -113,10 +112,10 @@ To install by hand, run `cargo install --git https://github.com/jsonMartin/busym
 
 | | |
 | --- | --- |
-| ![Live CPU, GPU, and memory readings in three columns](docs/media/screens/1.png)<br>Page 1: CPU, GPU and memory | ![CPU, GPU, memory, and power in a 2 x 2 grid](docs/media/screens/2.png)<br>Page 2: CPU, GPU, memory and power |
+| ![Simulated CPU, GPU, and memory readings in three columns](docs/media/screens/1.png)<br>Page 1: CPU, GPU and memory | ![CPU, GPU, memory, and power in a 2 x 2 grid](docs/media/screens/2.png)<br>Page 2: CPU, GPU, memory and power |
 | ![Network page with upload and download rates and a line graph](docs/media/screens/3.png)<br>Page 3: network | ![Temperatures page with CPU and GPU readings and a line graph](docs/media/screens/5.png)<br>Page 5: temperatures |
 
-The Bar's display is 72 by 16 pixels. BusyMon rendered these catalog screenshots from live readings on an Apple Silicon Mac. The images from [`bar/screenshots`](bar/screenshots) are enlarged ten times. The [configuration guide](docs/configuration.md) shows the other pages and widgets.
+The Bar's display is 72 by 16 pixels. Page 1 uses simulated readings. The other pages shown here use live readings from an Apple Silicon Mac. The images from [`bar/screenshots`](bar/screenshots) are enlarged ten times. The [configuration guide](docs/configuration.md) shows the other pages and widgets.
 
 </details>
 
