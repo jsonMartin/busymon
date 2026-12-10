@@ -114,6 +114,40 @@ TMPDIR="$test_dir/other-tmp" assert_failure 'If no BusyMon install or uninstall 
 rmdir -- "$lock"
 printf '%s\n' 'PASS: the same held lock blocks installs and uninstalls across TMPDIR values.'
 
+mkdir "$test_dir/signal-stubs"
+cat > "$test_dir/signal-stubs/mkdir" <<'STUB'
+#!/bin/bash
+status=0
+/bin/mkdir "$@" || status=$?
+kill -s "$BUSYMON_FIXTURE_SIGNAL" "$PPID"
+exit "$status"
+STUB
+chmod +x "$test_dir/signal-stubs/mkdir"
+
+assert_lock_cancellation() {
+  local signal="$1" expected_status="$2" status=0
+  PATH="$test_dir/signal-stubs:$PATH" BUSYMON_FIXTURE_SIGNAL="$signal" \
+    "${fixture[@]}" --uninstall > "$test_dir/signal.out" 2> "$test_dir/signal.err" || status=$?
+  if [[ "$status" -ne "$expected_status" ]]; then
+    printf 'Expected %s to exit %s; got %s.\n' "$signal" "$expected_status" "$status" >&2
+    cat "$test_dir/signal.err" >&2
+    return 1
+  fi
+}
+
+for signal in INT TERM; do
+  expected_status=130
+  if [[ "$signal" == TERM ]]; then expected_status=143; fi
+  assert_lock_cancellation "$signal" "$expected_status"
+  [[ ! -e "$lock" ]]
+
+  mkdir "$lock"
+  assert_lock_cancellation "$signal" "$expected_status"
+  [[ -d "$lock" ]]
+  rmdir -- "$lock"
+  printf 'PASS: %s cleans up an acquired lock and preserves a held lock.\n' "$signal"
+done
+
 "${staged[@]}"
 cmp -s "$binary" "$test_dir/assets/busymon-companion"
 [[ -x "$binary" && -f "$plist" ]]
@@ -214,11 +248,15 @@ case "$1" in
       case "$BUSYMON_FIXTURE_SERVICE" in
         failed-restore) printf '%s\n' exiting > "$state" ;;
         restarting-restore) start_restarting ;;
+        cancelled)
+          kill -s TERM "$PPID"
+          printf '%s\n' running > "$state" ;;
         *) printf '%s\n' running > "$state" ;;
       esac
     else
       case "$BUSYMON_FIXTURE_SERVICE" in
         exiting|wrong-executable) printf '%s\n' "$BUSYMON_FIXTURE_SERVICE" > "$state" ;;
+        cancelled) kill -s INT "$PPID" ;;
         restarting) start_restarting ;;
         short-lived)
           printf '0\n' > "$state.polls"
@@ -249,7 +287,7 @@ cp "$test_dir/previous-binary" "$binary"
 /usr/bin/plutil -create xml1 "$service_plist"
 /usr/libexec/PlistBuddy -c 'Add :ProgramArguments array' -c "Add :ProgramArguments:0 string '$binary'" "$service_plist"
 expected="$(/usr/bin/shasum -a 256 "$binary" "$service_plist")"
-for state in bootstrap-failure exiting wrong-executable short-lived restarting failed-restore restarting-restore; do
+for state in bootstrap-failure exiting wrong-executable short-lived restarting failed-restore restarting-restore cancelled; do
   printf '%s\n' running > "$test_dir/service-state"
   (
     unset BUSYMON_LAUNCH_AGENTS_DIR
@@ -257,11 +295,19 @@ for state in bootstrap-failure exiting wrong-executable short-lived restarting f
     export BUSYMON_FIXTURE_SERVICE="$state"
     if [[ "$state" == *-restore ]]; then
       assert_failure 'Could not restore all BusyMon state' "${staged[@]}"
+    elif [[ "$state" == cancelled ]]; then
+      status=0
+      "${staged[@]}" > "$test_dir/cancelled.out" 2> "$test_dir/cancelled.err" || status=$?
+      if [[ "$status" -ne 130 ]]; then
+        printf 'Expected cancelled activation to exit 130; got %s.\n' "$status" >&2
+        exit 1
+      fi
     else
       assert_failure 'did not' "${staged[@]}"
     fi
   )
   [[ "$(/usr/bin/shasum -a 256 "$binary" "$service_plist")" == "$expected" ]]
+  [[ ! -e "$lock" ]]
   if [[ "$state" == *-restore ]]; then
     if [[ "$state" == failed-restore ]]; then
       [[ "$(cat "$test_dir/service-state")" == exiting ]]

@@ -165,17 +165,25 @@ EOF
   }
 
   acquire_lifecycle_lock() {
-    local user_dir requested_lock
+    local user_dir requested_lock cancellation=0
     user_dir="$(/usr/bin/getconf DARWIN_USER_DIR)" || fail 'Could not locate the macOS user directory for the BusyMon install lock.'
     requested_lock="${user_dir%/}/$label.$EUID.lock"
-    if ! mkdir -- "$requested_lock"; then
+    # Record mkdir's result before acting on cancellation, including a signal to the whole process group.
+    trap 'cancellation=130' INT
+    trap 'cancellation=143' TERM
+    if (trap '' INT TERM; exec mkdir -- "$requested_lock"); then
+      lock="$requested_lock"
+    fi
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    if [[ "$cancellation" -ne 0 ]]; then exit "$cancellation"; fi
+    if [[ -z "$lock" ]]; then
       if [[ -d "$requested_lock" ]]; then
         printf '%s\n' 'If no BusyMon install or uninstall is running, remove the empty lock with:' >&2
         show rmdir -- "$requested_lock" >&2
       fi
       fail 'Could not acquire the BusyMon install lock.'
     fi
-    lock="$requested_lock"
   }
 
   wait_for_service() {
@@ -332,7 +340,7 @@ EOF
 
     if [[ "$dry_run" == no ]]; then
       staged='' previous_binary='' previous_plist='' previous_program='' changed=no was_loaded=no lock='' download_dir=''
-      trap 'status=$?; if ! cleanup_prebuilt "$status" && [[ "$status" -eq 0 ]]; then status=1; fi; exit "$status"' EXIT
+      trap 'status=$?; trap "" INT TERM; if ! cleanup_prebuilt "$status" && [[ "$status" -eq 0 ]]; then status=1; fi; exit "$status"' EXIT
       trap 'exit 130' INT
       trap 'exit 143' TERM
     fi
