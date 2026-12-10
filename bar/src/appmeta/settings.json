@@ -307,13 +307,13 @@
       "fields": {
         "enabled": {"type": "boolean", "label": "Enable alerts", "default": false},
         "metric": {"type": "enum", "label": "Metric", "default": "cpu",
-          "options": [{"value": "cpu", "label": "CPU"}]
+          "options": [{"value": "cpu", "label": "CPU"}, {"value": "mem.pressure.level", "label": "Critical memory pressure"}]
         },
         "threshold": {"type": "integer", "label": "CPU threshold (%)", "default": 90, "min": 1, "max": 99},
-        "sustain": {"type": "integer", "label": "Seconds above threshold", "default": 30, "min": 1, "max": 600},
+        "sustain": {"type": "integer", "label": "Sustain (seconds)", "default": 30, "min": 1, "max": 600},
         "cooldown": {"type": "integer", "label": "Cooldown (seconds)", "default": 60, "min": 1, "max": 600},
         "output": {"type": "enum", "label": "Output", "default": "led",
-          "options": [{"value": "led", "label": "LED only"}]
+          "options": [{"value": "led", "label": "LED only"}, {"value": "chime", "label": "LED + chime"}]
         }
       }
     },

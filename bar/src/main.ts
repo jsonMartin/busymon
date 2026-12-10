@@ -17,6 +17,9 @@ const WELCOME_KEY = "welcomed";
 const WELCOME_MS = 3_000;
 const TOAST_MS = 1_500;
 const ALERT_CUE_SECONDS = 2;
+const ALERT_CHIME = "sounds/threshold-chime.snd";
+// The 420 ms asset can start after the speaker's 100 ms amplifier warmup.
+const CHIME_WINDOW_MS = 520;
 const ROTATE_KEY = "rotate";
 const DWELL_KEY = "dwell";
 const DWELL_STEPS = [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45, 60];
@@ -83,6 +86,8 @@ function main(): void {
   let alertRevision = 0;
   let pendingAlert: AlertEvent | undefined;
   let alertTimer: ReturnType<typeof setTimeout> | undefined;
+  let chime: "starting" | ReturnType<typeof setTimeout> | undefined;
+  let chimeStopPending = false;
   const sampleErrors = new Set<string>();
   let frameAt = startedAt;
 
@@ -104,11 +109,15 @@ function main(): void {
   }
 
   async function paint(now: number): Promise<void> {
-    if (!settings || alertTimer !== undefined) return;
+    if (chimeStopPending) await stopCancelledChime();
+    if (stopped || !settings || alertTimer !== undefined) return;
+    const revision = alertRevision;
+    const rule = settings.alerts;
     const event = pendingAlert;
     pendingAlert = undefined;
     const pulse = event && alerts?.cueStarted(event)
-      ? { ...renderMessage(["CPU HIGH", `LIMIT ${settings.alerts.threshold}%`]), timeout: ALERT_CUE_SECONDS }
+      ? { ...renderMessage(event.metric === "cpu" ? ["CPU HIGH", `LIMIT ${rule.threshold}%`]
+        : ["MEM PRESSURE", "CRITICAL"]), timeout: ALERT_CUE_SECONDS }
       : undefined;
     const page = pages[pageIndex];
     const offlineFor = now - noMacAt();
@@ -146,12 +155,30 @@ function main(): void {
     }
     displayed = { layout, tiles: tiles.map(({ data }) => data) };
     displayUncertain = false;
+    if (pulse && rule.output === "chime" && revision === alertRevision && alertTimer !== undefined) {
+      if (chime !== undefined && chime !== "starting") clearTimeout(chime);
+      chime = "starting";
+      await device.AudioPlay({ application_name, path: ALERT_CHIME }).catch(report);
+      if (chime === "starting") chime = setTimeout(() => { chime = undefined; }, CHIME_WINDOW_MS);
+    }
   }
 
   function cancelAlert(): void {
+    alertRevision++;
     pendingAlert = undefined;
     if (alertTimer !== undefined) clearTimeout(alertTimer);
     alertTimer = undefined;
+    if (chime !== undefined) {
+      if (chime !== "starting") clearTimeout(chime);
+      chime = undefined;
+      chimeStopPending = true;
+    }
+  }
+
+  async function stopCancelledChime(): Promise<void> {
+    if (!chimeStopPending) return;
+    chimeStopPending = false;
+    await device.AudioStop().catch(report);
   }
 
   function redraw(now = frameAt): void {
@@ -201,10 +228,7 @@ function main(): void {
         alternateRamPressure = false;
       }
       if (!alerts) alerts = new AlertEvaluator(next.alerts);
-      else if (alerts.setRule(next.alerts)) {
-        alertRevision++;
-        cancelAlert();
-      }
+      else if (alerts.setRule(next.alerts)) cancelAlert();
       settings = next;
       if (dwellChanged) {
         dwell = next.rotation.dwell;
@@ -228,13 +252,13 @@ function main(): void {
   function configureFeed(): void {
     if (!settings) return;
     const { alerts: rule, widgets } = settings;
-    samples.configurePages(pages, widgets.ram.source, rule.enabled && rule.metric === "cpu" ? rule.metric : undefined);
+    samples.configurePages(pages, widgets.ram.source, rule.enabled ? rule.metric : undefined);
   }
 
   async function readFeed(url: string): Promise<boolean> {
     const started = clock();
     const revision = alertRevision;
-    const cpuEnabled = settings?.alerts.enabled && settings.alerts.metric === "cpu";
+    const alertEnabled = settings?.alerts.enabled;
     pollStarted = started;
     const response = await fetch(url);
     if (stopped || url !== samples.url()) return false;
@@ -245,7 +269,7 @@ function main(): void {
       if (stopped || url !== samples.url()) return false;
       const now = clock();
       const late = now - started >= LATE_MS;
-      const evaluator = revision === alertRevision && cpuEnabled ? alerts : undefined;
+      const evaluator = revision === alertRevision && alertEnabled ? alerts : undefined;
       try {
         if (!late || evaluator) {
           if (url === CATALOGUE) {
@@ -270,7 +294,7 @@ function main(): void {
       if (late) throw new Error("Companion request timed out");
       return true;
     } finally {
-      if (!stopped && revision === alertRevision && cpuEnabled && url !== CATALOGUE && !offered) alerts?.interrupt();
+      if (!stopped && revision === alertRevision && alertEnabled && url !== CATALOGUE && !offered) alerts?.interrupt();
     }
   }
 
@@ -309,7 +333,9 @@ function main(): void {
     try {
       // Clear after the last draw settles so its pixels cannot reappear after Back.
       await draw;
-      await device.DisplayClear({ application_name, element_ids: [...TILE_IDS] });
+      await stopCancelledChime();
+      // The firmware rejects a list containing expired or absent element IDs.
+      await device.DisplayClear({ application_name });
     } finally {
       setTimeout(unbind, 0);
     }

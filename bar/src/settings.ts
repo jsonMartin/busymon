@@ -39,7 +39,7 @@ export type AlertSettings = Readonly<{
   threshold: number;
   sustain: number;
   cooldown: number;
-  output: "led";
+  output: "led" | "chime";
 }>;
 export type Settings = {
   alerts: AlertSettings;
@@ -111,14 +111,15 @@ function alertInteger(value: unknown, fallback: number, max: number): number | u
 function alertSettings(values: unknown): AlertSettings {
   const config = record(values);
   const metric = option(config.metric, ["cpu", "mem.pressure.level"] as const, "cpu");
+  const output = option(config.output, ["led", "chime"] as const, "led");
   const threshold = alertInteger(config.threshold, 90, 99);
   const sustain = alertInteger(config.sustain, 30, 600);
   const cooldown = alertInteger(config.cooldown, 60, 600);
   return {
     enabled: config.enabled === true && (config.metric === undefined || config.metric === metric) &&
       threshold !== undefined && sustain !== undefined && cooldown !== undefined &&
-      (config.output === undefined || config.output === "led"),
-    metric, threshold: threshold ?? 90, sustain: sustain ?? 30, cooldown: cooldown ?? 60, output: "led",
+      (config.output === undefined || config.output === output),
+    metric, threshold: threshold ?? 90, sustain: sustain ?? 30, cooldown: cooldown ?? 60, output,
   };
 }
 

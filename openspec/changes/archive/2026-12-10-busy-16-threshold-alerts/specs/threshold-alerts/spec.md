@@ -31,7 +31,7 @@ BusyMon SHALL emit one local cue per qualifying fresh crossing, subject to susta
 #### Scenario: Sustain and clear
 
 - **WHEN** a fresh clear is followed by a high reading
-- **THEN** After a fresh clear reading, BusyMon SHALL start sustain on the first fresh reading strictly over the limit. A fresh reading at or below the limit ends a CPU excursion. Use the equivalent critical-to-noncritical rule for memory pressure. A duration of N seconds requires a fresh current confirmation N step-1 cursor intervals after the first high. The first and confirming highs bookend N+1 consecutive high positions in one epoch.
+- **THEN** BusyMon SHALL start CPU sustain on the first fresh reading strictly over the limit. A fresh reading at or below the limit ends a CPU excursion. Memory-pressure sustain starts on the first fresh critical reading after a fresh noncritical reading. A duration of N seconds requires a fresh current confirmation N step-1 cursor intervals after the first high. The first and confirming highs bookend N+1 consecutive high positions in one epoch.
 
 #### Scenario: Present the local cue
 
@@ -94,7 +94,7 @@ BusyMon SHALL evaluate validated `step=1` current (`cur`) samples from the conne
 
 #### Scenario: One missed poll with complete high history
 
-- **WHEN** the controlled timeline starts high at second 4, misses the poll at second 5, and the fresh same-epoch reply at second 6 includes the high row for cursor 5 alongside high current cursor 6
+- **WHEN** the controlled timeline starts high at second 4, misses the poll at second 5, and the fresh same-epoch reply at second 6 includes the high row for cursor 6 alongside high current cursor 7
 - **THEN** preserve the first high at second 4, stay silent through second 6 and emit one cue at second 7.
 
 #### Scenario: Missed crossing during cooldown
@@ -104,8 +104,8 @@ BusyMon SHALL evaluate validated `step=1` current (`cur`) samples from the conne
 
 #### Scenario: Critical pressure input
 
-- **WHEN** the live memory rule sees code `4`, codes `1` or `2`, or absent or null pressure
-- **THEN** code `4` is high, codes `1` and `2` clear, and absent or null values break sustain.
+- **WHEN** the live memory rule sees a pressure value
+- **THEN** code `4` is high, codes `1` and `2` clear, and invalid, absent or null values disarm the rule until a fresh clear.
 
 #### Scenario: Feed interruption
 

@@ -6,19 +6,23 @@ import { renderMessage, TILE_IDS } from "../src/tiles";
 import { catalogue, project, snapshot } from "./feed";
 import { EMPTY_ADDED_PAGES, mockFirmwareFetch, stubStorage } from "./firmware-fetch";
 
-const cols = ["cpu", "gpu"];
+const cols = ["cpu", "gpu", "mem.pressure.level"];
 const empty = { layout: "full", slot_1: "none" };
 const alert = { enabled: true, metric: "cpu", threshold: 90, sustain: 1, cooldown: 1, output: "led" };
 const expectedPulse = { ...renderMessage(["CPU HIGH", "LIMIT 90%"]), timeout: 2 };
+const memoryPulse = { ...renderMessage(["MEM PRESSURE", "CRITICAL"]), timeout: 2 };
+const chimeRequest = { application_name: "io.github.jsonmartin.busymon", path: "sounds/threshold-chime.snd" };
 
-test("firmware settings use the upgrade-safe version and CPU alert defaults", () => {
+test("firmware settings keep upgrade-safe defaults and expose both metrics and outputs", () => {
   expect(schema.version).toBe(SETTINGS_VERSION);
   const fields = schema.fields.alerts.fields;
   expect(Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.default])))
     .toEqual(normalizeSettings().alerts);
+  expect(fields.metric.options.map(({ value }) => value)).toEqual(["cpu", "mem.pressure.level"]);
+  expect(fields.output.options.map(({ value }) => value)).toEqual(["led", "chime"]);
 });
 
-function alertApp() {
+function alertApp(initial: Partial<typeof alert> = {}) {
   const firmware = globalThis as typeof globalThis & {
     __BUSY_ADDR__?: string;
     listen: typeof listen;
@@ -32,15 +36,19 @@ function alertApp() {
   const pulses: XpmBitmapElement[] = [];
   const projections: URL[] = [];
   const errors: string[] = [];
+  const outputs: string[] = [];
+  const audio: unknown[] = [];
   let now = 0;
   let last = 1;
   let cpu = 0.8;
   let gpu = 0.1;
+  let pressure: number | null = 1;
   let nextSample: Promise<void> | undefined;
   let nextDraw: Promise<void> | undefined;
+  let nextPlay: Promise<void> | undefined;
   let poll = () => {};
   let close = () => {};
-  let options = alert;
+  let options = { ...alert, ...initial };
 
   firmware.__BUSY_ADDR__ = "localhost";
   firmware.listen = (_, handler) => {
@@ -56,7 +64,7 @@ function alertApp() {
     if (url.pathname === "/v2/metrics") return Response.json(catalogue(1, cols));
     if (url.pathname === "/v2/samples") {
       projections.push(url);
-      const body = project(snapshot(1, last, cols, [cpu, gpu], []), url);
+      const body = project(snapshot(1, last, cols, [cpu, gpu, pressure], []), url);
       const gate = nextSample;
       nextSample = undefined;
       await gate;
@@ -74,29 +82,53 @@ function alertApp() {
       await gate;
       for (const element of elements) {
         display.set(element.id, element);
-        if (element.timeout) pulses.push(element);
+        if (element.timeout) {
+          pulses.push(element);
+          outputs.push("pulse");
+        }
       }
       return Response.json({ result: "OK" });
     }
     if (url.pathname === "/api/display/draw" && request.method === "DELETE") {
-      const { element_ids } = await request.json() as { element_ids: string[] };
-      for (const id of element_ids) display.delete(id);
+      const { application_name, element_ids } = await request.json() as { application_name: string; element_ids?: string[] };
+      if (application_name !== chimeRequest.application_name) throw new Error("Display clear must be scoped to BusyMon");
+      if (element_ids) {
+        if ([...display.values()].some(({ timeout }) => timeout) && element_ids.some((id) => !display.has(id))) {
+          throw new Error("Alert cleanup named absent elements");
+        }
+        for (const id of element_ids) display.delete(id);
+      } else {
+        display.clear();
+      }
+      outputs.push("clear");
+      return Response.json({ result: "OK" });
+    }
+    if (url.pathname === "/api/audio/play" && request.method === "POST") {
+      audio.push(await request.json());
+      outputs.push("play");
+      await nextPlay;
+      return Response.json({ result: "OK" });
+    }
+    if (url.pathname === "/api/audio/play" && request.method === "DELETE") {
+      outputs.push("stop");
       return Response.json({ result: "OK" });
     }
     throw new Error(`Unexpected request ${request.method} ${request.url}`);
   });
 
   return {
-    display, pulses, projections, errors, closed: unbound.promise,
+    display, pulses, projections, errors, audio, outputs, closed: unbound.promise,
     back: () => close(),
     holdSample: (gate: Promise<void>) => { nextSample = gate; },
     holdDraw: (gate: Promise<void>) => { nextDraw = gate; },
+    holdPlay: (gate: Promise<void>) => { nextPlay = gate; },
     setOptions: (values: Partial<typeof alert>) => { options = { ...options, ...values }; },
-    advance: async (at: number, cursor: number, value: number) => {
+    advance: async (at: number, cursor: number, value: number, pressureLevel: number | null = 1) => {
       now = at;
       last = cursor;
       cpu = value;
       gpu = cursor / 10;
+      pressure = pressureLevel;
       poll();
       await Bun.sleep(0);
     },
@@ -144,13 +176,14 @@ test("off-page CPU produces one two-second cue even when the confirming reply ex
     await app.advance(4_000, 4, 0.95);
     expect(app.projections.at(-1)?.searchParams.get("after")).toBe("2");
     expect(app.pulses).toHaveLength(1);
+    expect(app.audio).toEqual([]);
   } finally {
     delayed.resolve();
     await app.dispose();
   }
 });
 
-test("applying a changed output cancels an active cue and removes the off-page projection", async () => {
+test("an output edit cancels the LED cue and a later rule disable removes the reserved input", async () => {
   const app = alertApp();
   try {
     await import("../src/main?cpu-cue-output-change");
@@ -164,6 +197,13 @@ test("applying a changed output cancels an active cue and removes the off-page p
     expect(app.display.get(TILE_IDS[0])?.timeout).toBeUndefined();
     expect(app.display.get(TILE_IDS[0])).toBeDefined();
     await app.advance(11_000, 5, 0.95);
+    expect(app.projections.at(-1)?.searchParams.get("m")).toBe("cpu,gpu");
+    expect(app.audio).toEqual([]);
+    expect(app.outputs).not.toContain("stop");
+
+    app.setOptions({ enabled: false });
+    await app.advance(20_000, 6, 0.95);
+    await app.advance(21_000, 7, 0.95);
     expect(app.projections.at(-1)?.searchParams.get("m")).toBe("gpu");
     expect(app.pulses).toHaveLength(1);
   } finally {
@@ -172,7 +212,7 @@ test("applying a changed output cancels an active cue and removes the off-page p
 });
 
 test("short Back drops a pulse queued behind another draw before clearing the display", async () => {
-  const app = alertApp();
+  const app = alertApp({ output: "chime" });
   const drawing = Promise.withResolvers<void>();
   try {
     await import("../src/main?cpu-cue-back");
@@ -187,8 +227,91 @@ test("short Back drops a pulse queued behind another draw before clearing the di
     await app.closed;
     expect(app.display.size).toBe(0);
     expect(app.pulses).toEqual([]);
+    expect(app.outputs).toEqual(["clear"]);
   } finally {
     drawing.resolve();
+    await app.dispose();
+  }
+});
+
+test("off-page critical pressure draws the labeled pulse and plays one chime at existing volume", async () => {
+  const app = alertApp({ metric: "mem.pressure.level", output: "chime" });
+  try {
+    await import("../src/main?memory-cue");
+    await Bun.sleep(0);
+    expect(app.projections.at(-1)?.searchParams.get("m")).toBe("mem.pressure.level,gpu");
+    expect(app.projections.at(-1)?.searchParams.get("step")).toBe("1");
+    await app.advance(1_000, 2, 0.8, 4);
+    await app.advance(2_000, 3, 0.8, 3);
+    await app.advance(3_000, 4, 0.8, 4);
+    expect(app.pulses).toEqual([]);
+    await app.advance(4_000, 5, 0.8, 2);
+    await app.advance(5_000, 6, 0.8, 4);
+    await app.advance(6_000, 7, 0.8, 4);
+    await app.advance(7_000, 8, 0.8, 4);
+    await app.advance(8_000, 9, 0.8, 1);
+    expect(app.pulses).toEqual([memoryPulse]);
+    expect(app.audio).toEqual([chimeRequest]);
+    expect(app.errors).toEqual([]);
+    expect(app.outputs).toEqual(["pulse", "play"]);
+
+    await Bun.sleep(550);
+    app.back();
+    await app.closed;
+    expect(app.outputs).toEqual(["pulse", "play", "clear"]);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test("an output edit while the matrix draw is in flight prevents chime playback", async () => {
+  const app = alertApp({ output: "chime" });
+  const drawing = Promise.withResolvers<void>();
+  try {
+    await import("../src/main?audio-cancel-before-play");
+    await Bun.sleep(0);
+    await app.advance(8_000, 2, 0.95);
+    app.holdDraw(drawing.promise);
+    await app.advance(9_000, 3, 0.95);
+    app.setOptions({ output: "led" });
+    await app.advance(10_000, 4, 0.95);
+    drawing.resolve();
+    await Bun.sleep(0);
+    expect(app.outputs).toEqual(["pulse"]);
+    expect(app.display.get(TILE_IDS[0])?.timeout).toBeUndefined();
+    expect(app.errors).toEqual([]);
+  } finally {
+    drawing.resolve();
+    await app.dispose();
+  }
+});
+
+test.each(["settings", "short Back"])("%s stops an in-flight chime after play settles", async (cancel) => {
+  const app = alertApp({ output: "chime" });
+  const playing = Promise.withResolvers<void>();
+  try {
+    await import(`../src/main?audio-stop-${cancel}`);
+    await Bun.sleep(0);
+    await app.advance(8_000, 2, 0.95);
+    app.holdPlay(playing.promise);
+    await app.advance(9_000, 3, 0.95);
+    expect(app.outputs).toEqual(["pulse", "play"]);
+    if (cancel === "settings") {
+      app.setOptions({ output: "led" });
+      await app.advance(10_000, 4, 0.95);
+    } else {
+      app.back();
+    }
+    expect(app.outputs).toEqual(["pulse", "play"]);
+
+    playing.resolve();
+    if (cancel === "short Back") await app.closed;
+    else await Bun.sleep(0);
+    expect(app.outputs).toEqual(cancel === "short Back" ? ["pulse", "play", "stop", "clear"] : ["pulse", "play", "stop"]);
+    expect(app.display.get(TILE_IDS[0])?.timeout).toBeUndefined();
+    expect(app.errors).toEqual([]);
+  } finally {
+    playing.resolve();
     await app.dispose();
   }
 });
