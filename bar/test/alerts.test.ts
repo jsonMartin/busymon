@@ -263,6 +263,36 @@ test("clock steps cannot restart a proven expired cooldown", () => {
   }
 });
 
+// Cooldown expiry is 9,001 ms. A late clear can predate it while the evaluation clock is already past it.
+function lateClearAfterExpiry(sent: AlertClockReading | undefined) {
+  const run = fixture({ ...cpuRule, sustain: 1 });
+  run.at(0, 0.8);
+  run.at(1, 0.98);
+  run.at(2, 0.98);
+  run.evaluator.cueStarted(run.at(3, 0.98)!);
+  for (let second = 4; second <= 8; second++) run.at(second, 0.8);
+  run.reply(snapshot(1, 10, run.ids, [0.8], []), sent, stamp(9_500));
+  return run;
+}
+
+test.each([-60_000, 60_000])("the evaluation clock proves expiry before a %d ms step", (offset) => {
+  for (const sent of [stamp(9_000), undefined]) {
+    const { reply, ids } = lateClearAfterExpiry(sent);
+    for (let second = 10; second <= 13; second++) {
+      const now = stamp(second * 1_000 + offset, 1);
+      const value = second === 10 ? 0.8 : 0.98;
+      expect(reply(snapshot(1, second + 1, ids, [value], []), now, now)?.last)
+        .toBe(second === 13 ? 14 : undefined);
+    }
+  }
+});
+
+test("proven expiry still suppresses a late high that may precede it on the same clock", () => {
+  const { at, reply, ids } = lateClearAfterExpiry(stamp(9_000));
+  expect(reply(snapshot(1, 11, ids, [0.98], [], 600), stamp(9_500), stamp(9_600))).toBeUndefined();
+  for (let second = 11; second <= 13; second++) expect(at(second, 0.98)).toBeUndefined();
+});
+
 test("a missing cue-start reading recovers with a fresh cooldown and crossing", () => {
   const { at, evaluator, setClock } = fixture({ ...cpuRule, sustain: 1, cooldown: 1 });
   at(0, 0.8);

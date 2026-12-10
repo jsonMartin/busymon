@@ -95,6 +95,11 @@ export class AlertEvaluator {
       Number.isFinite(sent.ms) && Number.isFinite(received.ms) && Number.isFinite(now.ms) &&
       sent.continuity === received.continuity && sent.continuity === now.continuity &&
       sent.ms <= received.ms && received.ms <= now.ms;
+    // Record expiry before a later clock step, but keep the deadline: a late high on this clock can predate it.
+    if (now && Number.isFinite(now.ms) && q >= 0 && this.cooldown && this.cooldown !== "awaiting-clock" &&
+        this.cooldown.continuity === now.continuity && now.ms - q >= this.cooldown.until) {
+      this.cooldown.expired = true;
+    }
     if (validClock && this.cooldown &&
         (this.cooldown === "awaiting-clock" || this.cooldown.continuity !== now.continuity)) {
       if (this.cooldown !== "awaiting-clock" && this.cooldown.expired) {
@@ -124,11 +129,6 @@ export class AlertEvaluator {
     if (!bounds || column === undefined || value == null || high === undefined) {
       this.interrupt();
       return;
-    }
-
-    // Keep the deadline on this clock for late replies, even after proving it passed.
-    if (this.cooldown && this.cooldown !== "awaiting-clock" && bounds.earliest >= this.cooldown.until) {
-      this.cooldown.expired = true;
     }
 
     if (uninterrupted && previous?.epoch === epoch && last !== previous.last + 1) {
