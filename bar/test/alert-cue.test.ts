@@ -10,8 +10,8 @@ import { EMPTY_ADDED_PAGES, mockFirmwareFetch, stubStorage } from "./firmware-fe
 const cols = ["cpu", "gpu", "mem.pressure.level"];
 const empty = { layout: "full", slot_1: "none" };
 const alert = { enabled: true, metric: "cpu", threshold: 90, sustain: 1, cooldown: 1, output: "led" };
-const expectedPulse = { ...renderMessage(["CPU HIGH", "LIMIT 90%"]), timeout: 3 };
-const memoryPulse = { ...renderMessage(["MEM PRESSURE", "CRITICAL"]), timeout: 3 };
+const expectedPulse = { ...renderMessage(["CPU HIGH", "LIMIT 90%"]), timeout: 5 };
+const memoryPulse = { ...renderMessage(["MEM PRESSURE", "CRITICAL"]), timeout: 5 };
 const chimeRequest = { application_name: "io.github.jsonmartin.busymon", path: "sounds/threshold-chime.snd" };
 
 test("firmware settings keep upgrade-safe defaults and expose both metrics and outputs", () => {
@@ -375,29 +375,39 @@ test("live widgets and alerts share the sample age limit, and late replies leave
   }
 });
 
-test.each([1_200, 2_500])("a single widget returns before expiry with a %d ms cue acknowledgement", async (delay) => {
+test.each([
+  ["a fast draw", 0, false],
+  ["a 1,200 ms acknowledgement", 1_200, false],
+  ["a 2,500 ms acknowledgement", 2_500, false],
+  ["pixels and acknowledgement delayed by 2,500 ms", 2_500, true],
+] as const)("a single widget shows a readable cue with %s", async (_case, delay, holdPixels) => {
   const app = alertApp({ output: "chime" });
   const ack = Promise.withResolvers<void>();
   try {
-    await import(`../src/main?slow-cue-ack-${delay}`);
+    await import(`../src/main?cue-ack-${delay}-${holdPixels}`);
     await Bun.sleep(0);
     await app.advance(1_000, 2, 0.95);
     expect([...app.display.keys()]).toEqual([TILE_IDS[0]]);
+    const widget = app.display.get(TILE_IDS[0]);
     const first = app.displayFrames.length;
     const requestedAt = performance.now();
+    if (holdPixels) app.holdDraw(ack.promise);
     app.holdDrawAck(ack.promise);
     await app.advance(2_000, 3, 0.95);
-    expect(app.display.get(TILE_IDS[0])).toEqual(expectedPulse);
     await Bun.sleep(delay);
-    expect(app.displayFrames).toHaveLength(first + 1);
-    expect(app.outputs).toEqual(["pulse"]);
+    expect(app.display.get(TILE_IDS[0])).toEqual(holdPixels ? widget : expectedPulse);
+    expect(app.displayFrames).toHaveLength(first + (holdPixels ? 0 : 1));
+    expect(app.outputs).toEqual(holdPixels ? [] : ["pulse"]);
 
+    const acknowledgedAt = performance.now();
     ack.resolve();
-    await Bun.sleep(Math.max(0, 2_150 - delay));
+    await Bun.sleep(2_150);
     expect(app.display.get(TILE_IDS[0])?.timeout).toBeUndefined();
     const frames = app.displayFrames.slice(first);
     expect(frames.map(({ size }) => size)).toEqual([1, 1]);
-    expect(frames[1].at - requestedAt).toBeLessThan(3_000);
+    expect(frames[1].at - frames[0].at).toBeGreaterThanOrEqual(2_000);
+    expect(frames[1].at - acknowledgedAt).toBeGreaterThanOrEqual(2_000);
+    expect(frames[1].at - requestedAt).toBeLessThan(5_000);
     expect(app.outputs).toEqual(["pulse", "play"]);
     expect(app.audio).toEqual([chimeRequest]);
   } finally {
