@@ -2,9 +2,9 @@ import type { XpmBitmapElement } from "@busy-app/busy-lib";
 import { familyMetricIds, MEMORY_PRESSURE_LEVEL, widgetSource } from "./samples";
 import type { Frame, Reading } from "./samples";
 
-import { isPaired, LAYOUT_SLOTS, normalizeSettings, TILE_WIDTH } from "./settings";
+import { isPaired, LAYOUT_SLOTS, normalizeSettings, RAM_PRESSURE_HISTORY, TILE_WIDTH } from "./settings";
 import type { Layout, Page, PairedWidget, Settings, Widget, WidgetSettings } from "./settings";
-import { powerSplitSeries, tileColors } from "./colors";
+import { powerSplitSeries, PRESSURE_LEVELS, tileColors } from "./colors";
 import type { ColorFor } from "./colors";
 
 const DEFAULT_WIDGETS = normalizeSettings().widgets;
@@ -178,17 +178,19 @@ function temperatureRange(
 function paintGraph(
   bitmap: Bitmap, frame: Frame, column: number | undefined | ((row: Reading | undefined) => number | null),
   widget: Widget, max: number,
-  base: number, direction: -1 | 1, height: number, colorFor: ColorFor,
+  base: number, direction: -1 | 1, height: number,
+  colorFor: (value: number, sample: Reading | undefined) => ReturnType<ColorFor>,
   left = 0, width = bitmap.width,
 ): void {
   if (column === undefined) return;
   const start = frame.history.length - width;
   const read = typeof column === "function" ? column : (row: Reading | undefined) => sampleAt(frame, row, column, 1, widget);
   for (let x = 0; x < width; x++) {
-    const sample = read(frame.history[start + x]);
+    const row = frame.history[start + x];
+    const sample = read(row);
     if (sample === null) continue;
     const length = graphLength(sample, widget, max, height);
-    const { ink, fill } = colorFor(sample);
+    const { ink, fill } = colorFor(sample, row);
     const line = ink.charCodeAt(0);
     const body = fill!.charCodeAt(0);
     for (let row = 0; row < length; row++) {
@@ -281,7 +283,7 @@ function decimal(value: number, precision: number): string {
 
 function paintSingle(
   bitmap: Bitmap, frame: Frame, widget: keyof typeof SINGLE, settings: WidgetSettings, layout: Layout,
-  badged: boolean, showPercent: boolean,
+  badged: boolean, showPercent: boolean, pressureHistory: boolean,
 ): void {
   const { label, max } = SINGLE[widget];
   const grid = layout === "grid";
@@ -289,7 +291,8 @@ function paintSingle(
   const column = source ? frame.columns.get(source.ids[0]) : undefined;
   const levelColumn = frame.columns.get(MEMORY_PRESSURE_LEVEL);
   const pressureLevel = levelColumn === undefined ? undefined : frame.current?.[levelColumn] ?? undefined;
-  const colors = tileColors(bitmap.colors, widget, settings, grid, pressureLevel);
+  const palette = pressureHistory ? [] : bitmap.colors;
+  const colors = tileColors(palette, widget, settings, grid, pressureLevel);
   const current = sampleAt(frame, frame.current, column, 0, widget);
   // A grid row is only as tall as the DEMO badge, so the label moves right of it and shortens to one letter.
   const left = badged ? DEMO_BADGE_WIDTH + 1 : 0;
@@ -303,14 +306,55 @@ function paintSingle(
   const valueText = fitValue(reading, right - left - textWidth(name) - 1);
   paintText(bitmap, left, name, LABEL);
   const color = current === null ? undefined : colors.first(current);
-  paintText(bitmap, right - textWidth(valueText), valueText, color?.ink ?? MISSING);
-  if (!grid) {
+  const valueX = pressureHistory && layout === "full" ? textWidth(name) + 4 : right - textWidth(valueText);
+  paintText(bitmap, valueX, valueText, color?.ink ?? MISSING);
+  if (pressureHistory) {
+    // The RAM gradient and the graph colors together would exceed the 32-color XPM limit.
+    if (color) bitmap.colors.push(palette.find((line) => line[0] === color.ink)!);
+    paintRamPressureHistory(bitmap, frame, column, levelColumn, settings.showNarrowPressure === true, valueText.endsWith("%"));
+  } else if (!grid) {
     paintGraph(bitmap, frame, column, widget, max, 15, -1, 10, colors.first);
   } else if (current !== null) {
     const length = Math.min(bitmap.width, round(displayValue(current, widget) / max * bitmap.width));
     const start = 6 * bitmap.width;
     bitmap.pixels.fill(color!.ink.charCodeAt(0), start, start + length);
     bitmap.pixels.fill(color!.track!.charCodeAt(0), start + length, start + bitmap.width);
+  }
+}
+
+const RAM_SHELL = { ink: LABEL, fill: "q" };
+const PRESSURE_CORE = [{ ink: "1", fill: "7" }, { ink: "2", fill: "8" }, { ink: "3", fill: "9" }];
+const RAM_HISTORY_COLORS = [
+  "q c #4A4A4E", "1 c #3DDC84", "2 c #FFB000", "3 c #FF3B30",
+  "7 c #1E6E42", "8 c #7F5800", "9 c #7F1D18",
+];
+
+function paintRamPressureHistory(
+  bitmap: Bitmap, frame: Frame, usedColumn: number | undefined, levelColumn: number | undefined,
+  showNarrowPressure: boolean, ramHasPercent: boolean,
+): void {
+  const { width, height } = bitmap;
+  const pressureColumn = frame.columns.get("mem.pressure");
+  const core = (row: Reading | undefined, offset: 0 | 1) => {
+    const level = levelColumn === undefined ? null : row?.[levelColumn + offset];
+    return PRESSURE_CORE[PRESSURE_LEVELS.indexOf(level ?? 0)] ?? RAM_SHELL;
+  };
+  bitmap.colors.push(...RAM_HISTORY_COLORS);
+  paintGraph(bitmap, frame, usedColumn, "ram", 100, 15, -1, 10, () => RAM_SHELL);
+  paintGraph(bitmap, frame, pressureColumn, "pressure", 100, 15, -1, 10, (_, row) => core(row, 1));
+
+  const full = width === FRONT_WIDTH;
+  if (!full && !showNarrowPressure) return;
+  const pressure = sampleAt(frame, frame.current, pressureColumn, 0, "pressure");
+  const value = pressure === null ? "—" : decimal(displayValue(pressure, "pressure"), 0) + (full || ramHasPercent ? "%" : "");
+  const x = width - textWidth(value);
+  const ink = pressure === null ? MISSING : core(frame.current, 0).ink;
+  if (full) {
+    paintText(bitmap, x - textWidth("PRESS") - 3, "PRESS", LABEL);
+    paintText(bitmap, x, value, ink);
+  } else {
+    for (let y = 10; y < height; y++) bitmap.pixels.fill(BLACK, y * width + x - 1, (y + 1) * width);
+    paintText(bitmap, x, value, ink, 11);
   }
 }
 
@@ -582,17 +626,17 @@ function paintCenteredText(bitmap: Bitmap, text: string, color: string, top = 0)
 
 const DEMO_BADGE_WIDTH = 17;
 
-function paintDemoBadge(bitmap: Bitmap): void {
-  const width = Math.min(DEMO_BADGE_WIDTH, bitmap.width);
-  const x = 0;
-  const y = bitmap.height - 7;
+function paintDemoBadge(bitmap: Bitmap, inHeader: boolean): void {
+  const width = inHeader ? bitmap.width : Math.min(DEMO_BADGE_WIDTH, bitmap.width);
+  const height = inHeader ? 5 : 7;
+  const y = inHeader ? 0 : bitmap.height - height;
   const ink = "*";
   bitmap.colors.push(`${ink} c #FFB000`);
-  for (let row = y; row < bitmap.height; row++) {
-    const start = row * bitmap.width + x;
+  for (let row = y; row < y + height; row++) {
+    const start = row * bitmap.width;
     bitmap.pixels.fill(ink.charCodeAt(0), start, start + width);
   }
-  paintText(bitmap, x + Math.floor((width - textWidth("DEMO")) / 2), "DEMO", ".", y + 1);
+  paintText(bitmap, Math.floor((width - textWidth("DEMO")) / 2), "DEMO", ".", y + (inHeader ? 0 : 1));
 }
 
 export function renderMessage(
@@ -619,14 +663,18 @@ export function renderTiles(
   const count = LAYOUT_SLOTS[layout];
   const grid = layout === "grid";
   const columns = grid ? 2 : count;
-  const gutter = [0, 2, 3, 4][columns - 1];
+  const gutter = columns > 1 ? 2 : 0;
   const width = TILE_WIDTH[layout];
+  // Tiles are centered: three columns leave 1 dark pixel at each panel edge, four columns leave 3.
+  const edge = (FRONT_WIDTH - columns * width - (columns - 1) * gutter) / 2;
   const height = grid ? 7 : FRONT_HEIGHT;
-  // The badge sits in the screen's bottom-left tile, over the oldest graph samples.
+  const alternate = widgets.ram.source === "alternate" && alternateRamPressure && frame.columns.has("mem.pressure");
   const badgeSlot = grid ? 2 : 0;
   return (page?.slots ?? [null]).map((configuredWidget, slot) => {
-    const widget = configuredWidget === "ram" && widgets.ram.source === "alternate" && alternateRamPressure && frame.columns.has("mem.pressure")
-      ? "pressure" : configuredWidget;
+    const ramHistory = configuredWidget === RAM_PRESSURE_HISTORY;
+    const ram = configuredWidget === "ram" || ramHistory;
+    const widget = ram && alternate ? "pressure" : ramHistory ? "ram" : configuredWidget;
+    const pressureHistory = ramHistory && widget === "ram" && !grid;
     const bitmap = { width, height, pixels: new Uint8Array(width * height).fill(BLACK), colors: [...BASE_COLORS] };
     if (!page) {
       paintCenteredText(bitmap, "OPEN SETUP", MISSING);
@@ -639,12 +687,16 @@ export function renderTiles(
     } else if (widget === "power_split") {
       paintPowerSplit(bitmap, frame, widgets.power_split);
     } else if (widget !== null) {
-      paintSingle(bitmap, frame, widget, widgets[widget], layout, grid && demo && slot === badgeSlot, showPercent);
+      paintSingle(bitmap, frame, widget, widgets[widget], layout, grid && demo && slot === badgeSlot, showPercent, pressureHistory);
     }
-    if (demo && slot === badgeSlot) paintDemoBadge(bitmap);
+    if (demo && slot === badgeSlot) {
+      // The bottom badge would obscure the pressure reading in these widths.
+      const inHeader = pressureHistory && (layout === "four" || layout === "three" && widgets.ram.showNarrowPressure === true);
+      paintDemoBadge(bitmap, inHeader);
+    }
     return {
       type: "xpmbitmap", id: TILE_IDS[slot], display: "front", align: "top_left",
-      x: (slot % columns) * (width + gutter), y: grid && slot >= 2 ? 9 : 0,
+      x: edge + (slot % columns) * (width + gutter), y: grid && slot >= 2 ? 9 : 0,
       data: xpm(bitmap),
     };
   });
