@@ -34,6 +34,8 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
   };
   const unbound = Promise.withResolvers<void>();
   const display = new Map<string, XpmBitmapElement>();
+  const displayFrames: { at: number; size: number }[] = [];
+  const recordFrame = () => displayFrames.push({ at: performance.now(), size: display.size });
   const pulses: XpmBitmapElement[] = [];
   const projections: URL[] = [];
   const errors: string[] = [];
@@ -47,6 +49,8 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
   let age: number | null = 0;
   let nextSample: Promise<void> | undefined;
   let nextDraw: Promise<void | Response> | undefined;
+  let nextDrawAck: Promise<void> | undefined;
+  let firmwareExpiry: ReturnType<typeof setTimeout> | undefined;
   let nextPlay: Promise<void | Response> | undefined;
   let nextClear: Response | undefined;
   let poll = () => {};
@@ -88,6 +92,8 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
       const { elements } = await request.json() as { elements: XpmBitmapElement[] };
       const gate = nextDraw;
       nextDraw = undefined;
+      const ack = nextDrawAck;
+      nextDrawAck = undefined;
       const rejected = await gate;
       if (rejected) return rejected;
       for (const element of elements) {
@@ -95,8 +101,17 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
         if (element.timeout) {
           pulses.push(element);
           outputs.push("pulse");
+          if (ack) {
+            firmwareExpiry = setTimeout(() => {
+              if (display.get(element.id) !== element) return;
+              display.delete(element.id);
+              recordFrame();
+            }, element.timeout * 1_000);
+          }
         }
       }
+      recordFrame();
+      await ack;
       return Response.json({ result: "OK" });
     }
     if (url.pathname === "/api/display/draw" && request.method === "DELETE") {
@@ -119,6 +134,7 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
         display.clear();
       }
       outputs.push("clear");
+      recordFrame();
       return Response.json({ result: "OK" });
     }
     if (url.pathname === "/api/audio/play" && request.method === "POST") {
@@ -136,10 +152,11 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
   });
 
   return {
-    display, pulses, projections, errors, audio, outputs, closed: unbound.promise,
+    display, displayFrames, pulses, projections, errors, audio, outputs, closed: unbound.promise,
     back: () => close(),
     holdSample: (gate: Promise<void>) => { nextSample = gate; },
     holdDraw: (gate: Promise<void | Response>) => { nextDraw = gate; },
+    holdDrawAck: (gate: Promise<void>) => { nextDrawAck = gate; },
     holdPlay: (gate: Promise<void | Response>) => { nextPlay = gate; },
     rejectClear: (result: Response) => { nextClear = result; },
     setAge: (value: number) => { age = value; },
@@ -156,6 +173,7 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
     dispose: async () => {
       close();
       await Promise.race([unbound.promise, Bun.sleep(50)]);
+      if (firmwareExpiry !== undefined) clearTimeout(firmwareExpiry);
       firmware.__BUSY_ADDR__ = original.addr;
       firmware.listen = original.listen;
       globalThis.setInterval = original.interval;
@@ -357,25 +375,33 @@ test("live widgets and alerts share the sample age limit, and late replies leave
   }
 });
 
-test("a cue whose draw takes longer than two seconds still becomes visible and plays its chime", async () => {
+test.each([1_200, 2_500])("a single widget returns before expiry with a %d ms cue acknowledgement", async (delay) => {
   const app = alertApp({ output: "chime" });
-  const drawing = Promise.withResolvers<void>();
+  const ack = Promise.withResolvers<void>();
   try {
-    await import("../src/main?slow-cue-draw");
+    await import(`../src/main?slow-cue-ack-${delay}`);
     await Bun.sleep(0);
     await app.advance(1_000, 2, 0.95);
-    app.holdDraw(drawing.promise);
+    expect([...app.display.keys()]).toEqual([TILE_IDS[0]]);
+    const first = app.displayFrames.length;
+    const requestedAt = performance.now();
+    app.holdDrawAck(ack.promise);
     await app.advance(2_000, 3, 0.95);
-    await Bun.sleep(2_050);
-    expect(app.outputs).toEqual([]);
-
-    drawing.resolve();
-    await Bun.sleep(0);
     expect(app.display.get(TILE_IDS[0])).toEqual(expectedPulse);
+    await Bun.sleep(delay);
+    expect(app.displayFrames).toHaveLength(first + 1);
+    expect(app.outputs).toEqual(["pulse"]);
+
+    ack.resolve();
+    await Bun.sleep(Math.max(0, 2_150 - delay));
+    expect(app.display.get(TILE_IDS[0])?.timeout).toBeUndefined();
+    const frames = app.displayFrames.slice(first);
+    expect(frames.map(({ size }) => size)).toEqual([1, 1]);
+    expect(frames[1].at - requestedAt).toBeLessThan(3_000);
     expect(app.outputs).toEqual(["pulse", "play"]);
     expect(app.audio).toEqual([chimeRequest]);
   } finally {
-    drawing.resolve();
+    ack.resolve();
     await app.dispose();
   }
 });
@@ -518,7 +544,7 @@ test("an output edit while the matrix draw is in flight prevents chime playback"
   }
 });
 
-test.each(["settings", "short Back"])("%s stops an in-flight chime after play settles", async (cancel) => {
+test.each(["settings", "short Back"])("%s stops a chime without waiting for its acknowledgement", async (cancel) => {
   const app = alertApp({ output: "chime" });
   const playing = Promise.withResolvers<void>();
   try {
@@ -532,19 +558,14 @@ test.each(["settings", "short Back"])("%s stops an in-flight chime after play se
       app.setOptions({ output: "led" });
       await app.advance(10_000, 4, 0.95);
       expect(app.display.get(TILE_IDS[0])?.timeout).toBeUndefined();
-      expect(app.outputs).toEqual(["pulse", "play"]);
+      expect(app.outputs).toEqual(["pulse", "play", "stop"]);
     } else {
       app.back();
-      await Bun.sleep(0);
+      const closed = await Promise.race([app.closed.then(() => true), Bun.sleep(150).then(() => false)]);
+      expect(closed).toBe(true);
       expect(app.display.size).toBe(0);
-      expect(app.outputs).toEqual(["pulse", "play", "clear"]);
+      expect(app.outputs.slice(2).sort()).toEqual(["clear", "stop"]);
     }
-
-    playing.resolve();
-    if (cancel === "short Back") await app.closed;
-    else await Bun.sleep(0);
-    expect(app.outputs).toEqual(cancel === "short Back" ? ["pulse", "play", "clear", "stop"] : ["pulse", "play", "stop"]);
-    expect(app.display.get(TILE_IDS[0])?.timeout).toBeUndefined();
     expect(app.errors).toEqual([]);
   } finally {
     playing.resolve();
@@ -552,23 +573,49 @@ test.each(["settings", "short Back"])("%s stops an in-flight chime after play se
   }
 });
 
-test.each(["before", "after"])("a rejected chime does not stop other audio when Back comes %s the response", async (when) => {
+test("a later alert plays its chime while the previous play promise is still pending", async () => {
+  const app = alertApp({ output: "chime" });
+  const first = Promise.withResolvers<Response>();
+  try {
+    await import("../src/main?second-chime");
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    app.holdPlay(first.promise);
+    await app.advance(2_000, 3, 0.95);
+    expect(app.audio).toEqual([chimeRequest]);
+    await Bun.sleep(2_050);
+
+    await app.advance(4_200, 4, 0.8);
+    await app.advance(5_200, 5, 0.95);
+    await app.advance(6_200, 6, 0.95);
+    expect(app.audio).toEqual([chimeRequest, chimeRequest]);
+
+    first.resolve(Response.json({ error: "Late play rejection" }, { status: 404 }));
+    await Bun.sleep(0);
+    app.back();
+    await app.closed;
+    expect(app.outputs.filter((output) => output === "stop")).toHaveLength(1);
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Late play rejection"]);
+  } finally {
+    first.resolve(Response.json({ result: "OK" }));
+    await app.dispose();
+  }
+});
+
+test("a chime already rejected before short Back leaves other audio alone", async () => {
   const app = alertApp({ output: "chime" });
   const playing = Promise.withResolvers<Response>();
   try {
-    await import(`../src/main?audio-rejected-${when}`);
+    await import("../src/main?audio-rejected");
     await Bun.sleep(0);
     await app.advance(1_000, 2, 0.95);
     app.holdPlay(playing.promise);
     await app.advance(2_000, 3, 0.95);
     expect(app.outputs).toEqual(["pulse", "play"]);
 
-    if (when === "before") app.back();
     playing.resolve(Response.json({ error: "Missing chime" }, { status: 404 }));
-    if (when === "after") {
-      await Bun.sleep(0);
-      app.back();
-    }
+    await Bun.sleep(0);
+    app.back();
     await app.closed;
     expect(app.outputs).toEqual(["pulse", "play", "clear"]);
     expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Missing chime"]);
