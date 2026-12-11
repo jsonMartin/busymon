@@ -29,7 +29,7 @@ const PAGE_SAVE_MS = 3_000;
 const pageKey = (page: ConfiguredPage) => `${page.number} ${page.slots.join()}`;
 
 type AlertCue = {
-  timer: ReturnType<typeof setTimeout> | undefined;
+  timer: ReturnType<typeof setTimeout>;
   fallback: ReturnType<typeof setInterval>;
 };
 
@@ -186,14 +186,12 @@ function main(): void {
   function startCue(): AlertCue {
     const expire = () => {
       if (cue !== active) return;
-      clearCue();
+      cue = undefined;
+      clearInterval(active.fallback);
       redraw();
     };
     const active: AlertCue = {
-      timer: setTimeout(() => {
-        active.timer = undefined;
-        expire();
-      }, ALERT_CUE_MS),
+      timer: setTimeout(expire, ALERT_CUE_MS),
       // An independent timer releases the display if the redraw timer is dropped.
       fallback: setInterval(expire, ALERT_CUE_MS + 250),
     };
@@ -203,7 +201,7 @@ function main(): void {
 
   function clearCue(): void {
     if (!cue) return;
-    if (cue.timer !== undefined) clearTimeout(cue.timer);
+    clearTimeout(cue.timer);
     clearInterval(cue.fallback);
     cue = undefined;
   }
