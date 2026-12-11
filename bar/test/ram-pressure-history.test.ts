@@ -110,7 +110,7 @@ test("RAM use and pressure have independent heights, with each core following it
   expect(rows[14].slice(-6)).toEqual(["#1E6E42", "#7F5800", "#7F1D18", "#4A4A4E", "#7F5800", "#000000"]);
 });
 
-test("the RAM number takes the configured ink when pressure is on the tile, else the pressure level's", () => {
+test("the RAM number always uses the plain RAM tile's color, with or without the corner reading", () => {
   const samples = frame([2]);
   for (const ram of [
     { mode: "thresholds", low: "#00FF00", mid: "#13579B", high: "#FF0000", t1: 40, t2: 90 },
@@ -128,12 +128,8 @@ test("the RAM number takes the configured ink when pressure is on the tile, else
           expect(header.map((row) => row.slice(0, 11))).toEqual(plainHeader.map((row) => row.slice(0, 11)));
           expect(header.map((row) => row.slice(15, 26))).toEqual(plainHeader.map((row) => row.slice(-11)));
           expect(header.flat()).toContain("#FFB000");
-        } else if (corner) {
-          expect(header).toEqual(plainHeader);
         } else {
-          // Same label and digits as plain RAM, with the number recolored to the warning level's amber.
-          expect(header).toEqual(plainHeader.map((row) => row.map((color) =>
-            color === "#000000" || color === "#96969E" ? color : "#FFB000")));
+          expect(header).toEqual(plainHeader);
         }
       }
     }
@@ -163,7 +159,7 @@ test("the optional corner reading starts at row 11 and matches the RAM header's 
     const digits = ["###.###", "..#...#", ".#..###", ".#..#..", ".#..###"];
     const corner = digits.map((row, i) => hasUnit ? row + "." + percent[i] : row);
     const boxWidth = corner[0].length + 1;
-    expect(enabled.slice(5, 10)).toEqual(disabled.slice(5, 10));
+    expect(enabled.slice(0, 10)).toEqual(disabled.slice(0, 10));
     expect(enabled[10].slice(-boxWidth)).toEqual(Array(boxWidth).fill("#000000"));
     expect(enabled.slice(11).map((row) => row.slice(-boxWidth))).toEqual(corner.map((row) =>
       [..."." + row].map((pixel) => pixel === "#" ? "#FFB000" : "#000000")));
