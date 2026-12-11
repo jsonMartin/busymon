@@ -17,7 +17,6 @@ const WELCOME_MS = 3_000;
 const TOAST_MS = 1_500;
 const ALERT_CUE_SECONDS = 2;
 const ALERT_CUE_MS = ALERT_CUE_SECONDS * 1_000;
-const ALERT_DRAW_TIMEOUT_MS = 2_750;
 const ALERT_CHIME = "sounds/threshold-chime.snd";
 // The 420 ms asset can start after the speaker's 100 ms amplifier warmup.
 const CHIME_WINDOW_MS = 520;
@@ -111,7 +110,7 @@ function main(): void {
   let alerts: AlertEvaluator | undefined;
   let alertRevision = 0;
   let cue: AlertCue | undefined;
-  let chime: { request: AbortController; timer?: ReturnType<typeof setTimeout> } | undefined;
+  let chime: { timer?: ReturnType<typeof setTimeout> } | undefined;
   const sampleErrors = new Set<string>();
   let frameAt = startedAt;
 
@@ -172,12 +171,11 @@ function main(): void {
     const badge = demo ? tiles[tiles.length - 1] : undefined;
     if (badge && !elements.includes(badge)) elements.push(badge);
     const oldCount = displayed?.tiles.length ?? 0;
-    // Firmware can show the cue before it answers. Keep writes ordered through draw,
-    // and leave time to restore the page before the firmware's three-second timeout.
+    // Firmware can show the cue before it answers. Start the timer at dispatch while
+    // keeping the replacement draw queued behind the in-flight write.
     if (pulse) startCue();
     try {
-      await device.DisplayDraw({ application_name, priority: 50, elements },
-        pulse ? { timeout: ALERT_DRAW_TIMEOUT_MS } : undefined);
+      await device.DisplayDraw({ application_name, priority: 50, elements });
     } catch (error) {
       if (pulse) clearCue();
       throw error;
@@ -217,19 +215,17 @@ function main(): void {
     const previous = chime;
     if (!previous) return false;
     chime = undefined;
-    previous.request.abort();
     if (previous.timer !== undefined) clearTimeout(previous.timer);
     return true;
   }
 
   async function playChime(): Promise<void> {
     retireChime();
-    const playing: NonNullable<typeof chime> = { request: new AbortController() };
+    const playing: NonNullable<typeof chime> = {};
     chime = playing;
     try {
-      await device.AudioPlay({ application_name, path: ALERT_CHIME }, { signal: playing.request.signal });
+      await device.AudioPlay({ application_name, path: ALERT_CHIME });
     } catch (error) {
-      if (playing.request.signal.aborted && error instanceof DOMException && error.name === "AbortError") return;
       report(error);
       if (error instanceof Error && "status" in error && typeof error.status === "number" &&
           error.status >= 400 && error.status < 500) {
