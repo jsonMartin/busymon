@@ -620,7 +620,6 @@ export function renderTiles(
   const grid = layout === "grid";
   const columns = grid ? 2 : count;
   // Three 22-pixel tiles with 2-pixel gaps leave one dark column at each edge of the 72-pixel panel.
-  // Two and four columns can't narrow their gaps and keep equal, centered tiles.
   const gutter = [0, 2, 2, 4][columns - 1];
   const edge = columns === 3 ? 1 : 0;
   const width = TILE_WIDTH[layout];
