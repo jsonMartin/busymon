@@ -1,14 +1,16 @@
 export const SETTINGS_REFRESH_MS = 10_000;
 export const SETTINGS_VERSION = 1;
 export const WIDGETS = ["cpu", "gpu", "ram", "power", "disk", "temp", "net", "pressure", "fans", "cores", "power_split"] as const;
-const WIDGET_OPTIONS = ["none", ...WIDGETS] as const;
+export const RAM_PRESSURE_HISTORY = "ram_pressure_history";
+const WIDGET_OPTIONS = ["none", ...WIDGETS, RAM_PRESSURE_HISTORY] as const;
 export const LAYOUT_SLOTS = { full: 1, split: 2, three: 3, four: 4, grid: 4 } as const;
 export const TILE_WIDTH = { full: 72, split: 35, three: 22, four: 15, grid: 35 } as const;
 
 export type Widget = typeof WIDGETS[number];
 export type PairedWidget = "disk" | "temp" | "net";
 export type Layout = keyof typeof LAYOUT_SLOTS;
-export type Page = { layout: Layout; slots: readonly (Widget | null)[] };
+type Slot = Widget | typeof RAM_PRESSURE_HISTORY;
+export type Page = { layout: Layout; slots: readonly (Slot | null)[] };
 
 export type ConfiguredPage = Page & { number: number; inRotation: boolean };
 type ColorMode = "fixed" | "thresholds" | "usage" | "system" | "per_part";
@@ -26,6 +28,7 @@ export type WidgetSettings = {
   t2: number;
   /** RAM only. */
   source?: RamSource;
+  showNarrowPressure?: boolean;
   /** Network and temperatures only: the units their readings are shown in. */
   units?: NetUnits | TempUnits;
   /** Network, SSD and temperatures only: show unit letters where they fit. */
@@ -84,11 +87,11 @@ function color(value: unknown, fallback: string): string {
   return value.toUpperCase();
 }
 
-export function isPaired(widget: Widget | null): widget is PairedWidget {
+export function isPaired(widget: Slot | null): widget is PairedWidget {
   return widget === "disk" || widget === "temp" || widget === "net";
 }
 
-function usesMultipleSeries(widget: Widget | null): boolean {
+function usesMultipleSeries(widget: Slot | null): boolean {
   return isPaired(widget) || widget === "fans" || widget === "cores" || widget === "power_split";
 }
 
@@ -113,7 +116,9 @@ export function normalizeSettings(values: unknown = {}): Settings {
       high: color(custom.high, defaults.high),
       t1,
       t2,
-      ...(widget === "ram" ? { source: option(custom.source, RAM_SOURCES, "used") } : {}),
+      ...(widget === "ram" ? {
+        source: option(custom.source, RAM_SOURCES, "used"), showNarrowPressure: custom.show_narrow_pressure === true,
+      } : {}),
       ...(widget === "net" ? { units: option(custom.units, NET_UNITS, "bytes") } : {}),
       ...(widget === "temp" ? { units: option(custom.units, TEMP_UNITS, "celsius") } : {}),
       ...(isPaired(widget) ? { showUnits: typeof custom.show_units === "boolean" ? custom.show_units : true } : {}),
@@ -126,10 +131,12 @@ export function normalizeSettings(values: unknown = {}): Settings {
     const custom = record(root["page_" + number]);
     const chosen = option(custom.layout, LAYOUTS, defaults.layout);
     const slots = Array.from({ length: LAYOUT_SLOTS[chosen] }, (_, slot) => {
-      const widget = option(custom["slot_" + (slot + 1)], WIDGET_OPTIONS, defaults.slots[slot] ?? "none");
-      if (widget === "none" || !widgets[widget].show) return null;
+      const selected = option(custom["slot_" + (slot + 1)], WIDGET_OPTIONS, defaults.slots[slot] ?? "none");
+      if (selected === "none") return null;
+      const widget = selected === RAM_PRESSURE_HISTORY ? "ram" : selected;
+      if (!widgets[widget].show) return null;
       // A RAM slot set to memory pressure is the memory pressure widget, with its label and colors.
-      return widget === "ram" && widgets.ram.source === "pressure" ? "pressure" : widget;
+      return widget === "ram" && widgets.ram.source === "pressure" ? "pressure" : selected;
     });
     if (slots.every((widget) => widget === null)) continue;
     const layout = chosen === "grid" && slots.some(usesMultipleSeries) ? "four" : chosen;
