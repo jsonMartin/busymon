@@ -26,6 +26,7 @@ Run every check on the PR's head commit. A later push, even a docs-only one, nee
 - [ ] In `bar/`: `bun run typecheck` and `bun test`.
 - [ ] In `companion/`: `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings`.
 - [ ] From the top folder: `bash tools/test-install.sh`.
+- [ ] From the top folder: `bash tools/test-prebuilt-install.sh`.
 - [ ] A deep review of the whole diff since the previous tag, on top of the per-PR reviews.
 - [ ] Upgrade a physical Bar in place. Save its settings with `bun tools/settings.ts get` before and after, and check that they match and that live readings resume.
 - [ ] Install the companion on a Mac through the public path, pinned to the head commit: `curl -fsSL https://raw.githubusercontent.com/jsonMartin/busymon/<sha>/install.sh | bash -s -- --ref <sha>`. The login item must come back running and the Bar must show live readings.
