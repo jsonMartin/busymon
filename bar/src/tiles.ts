@@ -619,10 +619,10 @@ export function renderTiles(
   const count = LAYOUT_SLOTS[layout];
   const grid = layout === "grid";
   const columns = grid ? 2 : count;
-  // Three 22-pixel tiles with 2-pixel gaps leave one dark column at each edge of the 72-pixel panel.
-  const gutter = [0, 2, 2, 4][columns - 1];
-  const edge = columns === 3 ? 1 : 0;
+  const gutter = columns > 1 ? 2 : 0;
   const width = TILE_WIDTH[layout];
+  // Tiles are centered: three columns leave 1 dark pixel at each panel edge, four columns leave 3.
+  const edge = (FRONT_WIDTH - columns * width - (columns - 1) * gutter) / 2;
   const height = grid ? 7 : FRONT_HEIGHT;
   // The badge sits in the screen's bottom-left tile, over the oldest graph samples.
   const badgeSlot = grid ? 2 : 0;

@@ -281,7 +281,7 @@ test("the encoder wraps through the five configured pages and refreshes settings
     await Bun.sleep(0);
     expect(settingsReads).toBe(2);
     expect(requests).toBe(2);
-    expect([...display.values()].map(({ x, y }) => [x, y])).toEqual([[0, 0], [19, 0], [38, 0], [57, 0]]);
+    expect([...display.values()].map(({ x, y }) => [x, y])).toEqual([[3, 0], [20, 0], [37, 0], [54, 0]]);
     expect(splitXpm(display.get(TILE_IDS[0])!).rows.every((row) => row === ".".repeat(15))).toBe(true);
   } finally {
     input({ key: "back", action: "short" });
