@@ -159,6 +159,7 @@ expect_error() {
 }
 
 expect_error 'Unknown option: --unknown.' --unknown
+expect_error 'Unknown option: --from-source.' --from-source
 expect_error '--prefix must be an absolute path.' --prefix relative
 
 if [[ "$skip_build" == 1 ]]; then
@@ -181,6 +182,18 @@ fi
 plan="$(/bin/bash -s -- --dry-run --prefix "$test_dir/piped" < "$repo/install.sh")"
 [[ "$plan" == *'cargo  install  --git'* && "$plan" == *'curl -fsSL'*'--uninstall'* ]]
 printf '%s\n' 'PASS: piped from stdin, the dry-run builds from the public repository.'
+
+before="$(find "$test_dir" -print)"
+for ref in v1.0.1 companion-v1.2.3 refs/tags/companion-v1.2.3; do
+  plan="$(/bin/bash -s -- --dry-run --prefix "$test_dir/piped" --ref "$ref" < "$repo/install.sh")"
+  [[ "$plan" == *'cargo  install  --git'*"--tag  ${ref#refs/tags/}  busymon-companion"* ]]
+done
+sha=59378a043d3a86ff8029e9f5cc7014981b092ebd
+plan="$(/bin/bash -s -- --dry-run --prefix "$test_dir/piped" --ref "$sha" < "$repo/install.sh")"
+[[ "$plan" == *'cargo  install  --git'*"--rev  $sha  busymon-companion"* ]]
+expect_error 'A checkout always builds its local source.' --dry-run --ref companion-v1.2.3
+[[ "$(find "$test_dir" -print)" == "$before" ]]
+printf '%s\n' 'PASS: standalone tags and SHAs select Cargo Git installs. Checkouts reject --ref.'
 
 plan="$(HOME="$test_dir/empty-home" CARGO_HOME="$test_dir/empty-cargo" PATH="${apple_tools:+$apple_tools:}/usr/bin:/bin" /bin/bash "$repo/install.sh" --dry-run --prefix "$test_dir/no-rust")"
 [[ "$plan" == *'rustup/archive/1.29.0/aarch64-apple-darwin/rustup-init'*'Expected SHA-256:'*'--no-modify-path'* ]]
