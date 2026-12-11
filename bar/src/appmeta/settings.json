@@ -152,6 +152,7 @@
         "source": {"type": "enum", "label": "Reading", "default": "used", "description": "Memory used matches Activity Monitor's Memory Used. Memory pressure shows how hard the system is working to free memory and uses the Memory pressure widget's colors. Alternate switches readings every three seconds. On rotating pages, a rotation interval of 6 seconds or more shows both readings. RAM's Show widget still decides whether it appears.",
           "options": [{"value": "used", "label": "Memory used"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "alternate", "label": "Alternate used and pressure"}]
         },
+        "show_narrow_pressure": {"type": "boolean", "label": "Show pressure % on narrow tiles", "default": false, "description": "Show the current pressure reading in the lower-right corner of RAM pressure history tiles on two-, three- and four-column pages."},
         "mode": {"type": "enum", "label": "Color mode", "default": "usage",
           "options": [{"value": "usage", "label": "Usage gradient"}, {"value": "fixed", "label": "Fixed"}, {"value": "thresholds", "label": "Thresholds"}, {"value": "system", "label": "System state"}]
         },

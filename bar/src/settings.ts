@@ -28,6 +28,7 @@ export type WidgetSettings = {
   t2: number;
   /** RAM only. */
   source?: RamSource;
+  showNarrowPressure?: boolean;
   /** Network and temperatures only: the units their readings are shown in. */
   units?: NetUnits | TempUnits;
   /** Network, SSD and temperatures only: show unit letters where they fit. */
@@ -115,7 +116,9 @@ export function normalizeSettings(values: unknown = {}): Settings {
       high: color(custom.high, defaults.high),
       t1,
       t2,
-      ...(widget === "ram" ? { source: option(custom.source, RAM_SOURCES, "used") } : {}),
+      ...(widget === "ram" ? {
+        source: option(custom.source, RAM_SOURCES, "used"), showNarrowPressure: custom.show_narrow_pressure === true,
+      } : {}),
       ...(widget === "net" ? { units: option(custom.units, NET_UNITS, "bytes") } : {}),
       ...(widget === "temp" ? { units: option(custom.units, TEMP_UNITS, "celsius") } : {}),
       ...(isPaired(widget) ? { showUnits: typeof custom.show_units === "boolean" ? custom.show_units : true } : {}),

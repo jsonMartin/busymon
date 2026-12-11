@@ -1,4 +1,4 @@
-import { MEMORY_PRESSURE_LEVEL, MEMORY_SWAP_USED } from "./samples";
+import { MEMORY_PRESSURE_LEVEL } from "./samples";
 
 export const DEMO_RAM_TOTAL = 34_359_738_368;
 const DEMO_CORES = 10;
@@ -28,7 +28,6 @@ export const DEMO_CATALOGUE = {
     { id: "power.gpu", name: "hw.power", unit: "W", attrs: { "hw.id": "gpu0", "hw.type": "gpu" } },
     { id: "power.ane", name: "hw.power", unit: "W", attrs: { "hw.id": "ane0", "hw.type": "busymon.ane" } },
     { id: "power.dram", name: "hw.power", unit: "W", attrs: { "hw.id": "mem0", "hw.type": "memory" } },
-    { id: MEMORY_SWAP_USED, name: "system.memory.swap.usage", unit: "By" },
   ],
 };
 export const DEMO_COLS = DEMO_CATALOGUE.metrics.map(({ id }) => id);
@@ -58,7 +57,6 @@ function reading(n: number): number[] {
     1_300 + 1_700 * wave(0.07),
     1_250 + 1_650 * wave(0.07, 0.4),
     ...parts,
-    n % 52 >= 26 ? 1_073_741_824 : 0,
   ];
 }
 
