@@ -166,7 +166,7 @@ The alert outputs SHALL pass focused physical Bar verification on the target fir
 #### Scenario: Clear after cue expiry
 
 - **WHEN** a scripted development session lets BusyMon's only cue element expire before a failed redraw, with another client's element still registered
-- **THEN** verify that the BusyMon-scoped clear succeeds during recovery and on short Back, even with no BusyMon elements present. Confirm the other client's element survives.
+- **THEN** verify that BusyMon treats the firmware's already-empty response as a successful scoped clear during recovery and on short Back. Confirm the other client's element survives.
 
 ### Requirement: Catalog delivery and copy
 
