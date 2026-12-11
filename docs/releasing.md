@@ -28,6 +28,7 @@ Run every check on the PR's head commit. A later push, even a docs-only one, nee
 - [ ] From the top folder: `bash tools/test-install.sh`.
 - [ ] A deep review of the whole diff since the previous tag, on top of the per-PR reviews.
 - [ ] Upgrade a physical Bar in place. Save its settings with `bun tools/settings.ts get` before and after, and check that they match and that live readings resume.
+- [ ] Run the [alert display cleanup check](../openspec/specs/threshold-alerts/spec.md#scenario-clear-after-cue-expiry) on the physical Bar. Confirm that cleanup succeeds with no BusyMon elements and preserves another client's display.
 - [ ] Install the companion on a Mac through the public path, pinned to the head commit: `curl -fsSL https://raw.githubusercontent.com/jsonMartin/busymon/<sha>/install.sh | bash -s -- --ref <sha>`. The login item must come back running and the Bar must show live readings.
 
 ## 4. Ship

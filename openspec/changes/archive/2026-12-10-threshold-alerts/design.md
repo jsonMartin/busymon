@@ -10,7 +10,7 @@ Emit the event before starting the matrix and optional audio cue. Start cooldown
 
 The BusyMon build requires HTTP API `27.12.0` and locks `@busy-app/busy-lib` to `0.21.1`. The cue uses the firmware-managed settings, front matrix and audio API. It applies while BusyMon is open.
 
-The 72×16 message renderer shows `CPU HIGH` with `LIMIT <threshold>%`, or `MEM PRESSURE` with `CRITICAL`. A relative firmware timeout bounds the matrix element to two seconds, and an app timer restores the regular page. LED only is the default. LED + chime plays `sounds/threshold-chime.snd` once after drawing, at the Bar's current volume. The original two-note chime is 420 ms of raw mono 44.1 kHz signed 16-bit little-endian PCM.
+The 72×16 message renderer shows `CPU HIGH` with `LIMIT <threshold>%`, or `MEM PRESSURE` with `CRITICAL`. The app restores the regular page two seconds after a successful cue draw. A three-second firmware timeout clears the cue if the app cannot redraw. LED only is the default. LED + chime plays `sounds/threshold-chime.snd` once after drawing, at the Bar's current volume. The original two-note chime is 420 ms of raw mono 44.1 kHz signed 16-bit little-endian PCM.
 
 Short Back and applied settings changes invalidate queued output immediately. BusyMon serializes drawing, playback and cancellation so a cancelled draw cannot start a chime and an in-flight play request settles before a stop. BusyMon only requests the global audio stop while its own chime could still be starting or playing.
 

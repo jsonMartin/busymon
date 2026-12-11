@@ -1,4 +1,4 @@
-# Single-Mac threshold alerts
+# Threshold alerts
 
 ## Purpose
 
@@ -8,7 +8,7 @@ Give BusyMon users an optional local cue when CPU use or critical memory pressur
 
 ### Requirement: Opt-in rule settings
 
-BusyMon SHALL provide free, opt-in threshold alerts for the single Mac on its USB connection while the Bar app is running.
+BusyMon SHALL provide opt-in threshold alerts for live readings on its USB connection while the Bar app is running.
 
 #### Scenario: Configure an alert
 
@@ -168,6 +168,11 @@ The alert outputs SHALL pass focused physical Bar verification on the target fir
 
 - **WHEN** a synthetic USB feed drives the physical Bar, then short Back, long Back, a mode switch and web Stop are used in separate cases while the pulse and chime are active
 - **THEN** show both output modes and return to the normal page. Confirm the LED cue clears immediately on each exit and short Back also stops the chime. After long Back, a mode switch or web Stop, a chime already playing may finish within 0.42 seconds. Verify that pending output invalidated by the exit never starts. Record build SHA, exact build and test commands, exit codes, timeline, confirming cursor and cue latency, cue times and counts, firmware and API versions and volume setting. Capture a short video with audio.
+
+#### Scenario: Clear after cue expiry
+
+- **WHEN** a scripted development session lets BusyMon's only cue element expire before a failed redraw, with another client's element still registered
+- **THEN** verify that the BusyMon-scoped clear succeeds during recovery and on short Back, even with no BusyMon elements present. Confirm the other client's element survives.
 
 ### Requirement: Catalog delivery and copy
 

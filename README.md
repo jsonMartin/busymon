@@ -191,7 +191,7 @@ The companion guide has the full [security model](docs/companion.md#security-mod
 
 ## Roadmap
 
-Coming soon: Linux and Windows support. After that: managing pages on the Bar itself, threshold alerts, a menu bar app, and a Wi-Fi connection. See [ROADMAP.md](ROADMAP.md).
+Coming soon: Linux and Windows support. After that: managing pages on the Bar itself, a menu bar app, and a Wi-Fi connection. See [ROADMAP.md](ROADMAP.md).
 
 ## Contributing
 
