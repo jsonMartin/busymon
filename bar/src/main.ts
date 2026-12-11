@@ -17,6 +17,7 @@ const WELCOME_MS = 3_000;
 const TOAST_MS = 1_500;
 const ALERT_CUE_SECONDS = 2;
 const ALERT_CUE_MS = ALERT_CUE_SECONDS * 1_000;
+const ALERT_DRAW_TIMEOUT_MS = 2_750;
 const ALERT_CHIME = "sounds/threshold-chime.snd";
 // The 420 ms asset can start after the speaker's 100 ms amplifier warmup.
 const CHIME_WINDOW_MS = 520;
@@ -110,8 +111,7 @@ function main(): void {
   let alerts: AlertEvaluator | undefined;
   let alertRevision = 0;
   let cue: AlertCue | undefined;
-  let audio = Promise.resolve();
-  let chimeTimer: ReturnType<typeof setTimeout> | undefined;
+  let chime: { request: AbortController; timer?: ReturnType<typeof setTimeout> } | undefined;
   const sampleErrors = new Set<string>();
   let frameAt = startedAt;
 
@@ -172,10 +172,18 @@ function main(): void {
     const badge = demo ? tiles[tiles.length - 1] : undefined;
     if (badge && !elements.includes(badge)) elements.push(badge);
     const oldCount = displayed?.tiles.length ?? 0;
-    await device.DisplayDraw({ application_name, priority: 50, elements });
-    if (event && !stopped && revision === alertRevision && alerts?.cueStarted(event)) {
-      const active = startCue();
-      if (rule.output === "chime") playChime(active);
+    // Firmware can show the cue before it answers. Keep writes ordered through draw,
+    // and leave time to restore the page before the firmware's three-second timeout.
+    if (pulse) startCue();
+    try {
+      await device.DisplayDraw({ application_name, priority: 50, elements },
+        pulse ? { timeout: ALERT_DRAW_TIMEOUT_MS } : undefined);
+    } catch (error) {
+      if (pulse) clearCue();
+      throw error;
+    }
+    if (event && !stopped && revision === alertRevision && alerts?.cueStarted(event) && rule.output === "chime") {
+      void playChime().catch(report);
     }
     if (!stopped && oldCount > tiles.length) {
       await device.DisplayClear({ application_name, element_ids: TILE_IDS.slice(tiles.length, oldCount) });
@@ -183,7 +191,7 @@ function main(): void {
     displayed = { layout, tiles: tiles.map(({ data }) => data) };
   }
 
-  function startCue(): AlertCue {
+  function startCue(): void {
     const expire = () => {
       if (cue !== active) return;
       cue = undefined;
@@ -196,7 +204,6 @@ function main(): void {
       fallback: setInterval(expire, ALERT_CUE_MS + 250),
     };
     cue = active;
-    return active;
   }
 
   function clearCue(): void {
@@ -206,35 +213,43 @@ function main(): void {
     cue = undefined;
   }
 
-  function playChime(active: AlertCue): void {
-    // Serialize play and stop requests independently of drawing.
-    audio = audio.then(async () => {
-      if (cue !== active) return;
-      if (chimeTimer !== undefined) clearTimeout(chimeTimer);
-      chimeTimer = undefined;
-      try {
-        await device.AudioPlay({ application_name, path: ALERT_CHIME });
-      } catch (error) {
-        report(error);
-        if (error instanceof Error && "status" in error && typeof error.status === "number" &&
-            error.status >= 400 && error.status < 500) {
-          // AudioStop is global. A rejected play leaves no BusyMon chime to stop.
-          return;
-        }
-      }
-      chimeTimer = setTimeout(() => { chimeTimer = undefined; }, CHIME_WINDOW_MS);
-    });
+  function retireChime(): boolean {
+    const previous = chime;
+    if (!previous) return false;
+    chime = undefined;
+    previous.request.abort();
+    if (previous.timer !== undefined) clearTimeout(previous.timer);
+    return true;
   }
 
-  function cancelAlert(): void {
+  async function playChime(): Promise<void> {
+    retireChime();
+    const playing: NonNullable<typeof chime> = { request: new AbortController() };
+    chime = playing;
+    try {
+      await device.AudioPlay({ application_name, path: ALERT_CHIME }, { signal: playing.request.signal });
+    } catch (error) {
+      if (playing.request.signal.aborted && error instanceof DOMException && error.name === "AbortError") return;
+      report(error);
+      if (error instanceof Error && "status" in error && typeof error.status === "number" &&
+          error.status >= 400 && error.status < 500) {
+        // AudioStop is global. A rejected play leaves no BusyMon chime to stop.
+        if (chime === playing) chime = undefined;
+        return;
+      }
+    }
+    if (chime === playing) {
+      playing.timer = setTimeout(() => {
+        if (chime === playing) chime = undefined;
+      }, CHIME_WINDOW_MS);
+    }
+  }
+
+  function cancelAlert(): Promise<void> | undefined {
     alertRevision++;
     clearCue();
-    audio = audio.then(async () => {
-      if (chimeTimer === undefined) return;
-      clearTimeout(chimeTimer);
-      chimeTimer = undefined;
-      await device.AudioStop().catch(report);
-    });
+    // An unacknowledged request may already be playing on the device.
+    if (retireChime()) return device.AudioStop().then(() => {}, report);
   }
 
   function redraw(now = frameAt): void {
@@ -387,14 +402,14 @@ function main(): void {
     }
   }
 
-  async function close(): Promise<void> {
+  async function close(stopAudio?: Promise<void>): Promise<void> {
     try {
       // Clear after the last draw settles so its pixels cannot reappear after Back.
       await draw;
       // The firmware rejects a list containing expired or absent element IDs.
       await clearOwnedDisplay();
     } finally {
-      await audio;
+      await stopAudio;
       setTimeout(unbind, 0);
     }
   }
@@ -405,9 +420,9 @@ function main(): void {
       saveDwell();
       storePage(pages[pageIndex]);
       stopped = true;
-      cancelAlert();
+      const stopAudio = cancelAlert();
       clearInterval(timer);
-      void close().catch(report);
+      void close(stopAudio).catch(report);
     } else if (event.key === "ok" && event.action === "short") {
       const now = clock();
       if (demo) {
