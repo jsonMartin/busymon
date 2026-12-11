@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img alt="Your machine, at a glance: the three-column BusyMon display with CPU 61, GPU 63 and RAM 69 above colored history graphs" src="docs/media/feature-live.png" width="860">
+  <img alt="The BusyMon display shows CPU, GPU and RAM readings above three colored history graphs" src="docs/media/feature-live.png" width="860">
 </p>
 
 <p align="center"><sub>The default three-column page with simulated readings. <a href="docs/media/tour.gif">Watch the BusyMon tour.</a></sub></p>
@@ -115,7 +115,7 @@ To install by hand, run `cargo install --git https://github.com/jsonMartin/busym
 | ![Simulated CPU, GPU, and memory readings in three columns](docs/media/screens/1.png)<br>Page 1: CPU, GPU and memory | ![CPU, GPU, memory, and power in a 2 x 2 grid](docs/media/screens/2.png)<br>Page 2: CPU, GPU, memory and power |
 | ![Network page with upload and download rates and a line graph](docs/media/screens/3.png)<br>Page 3: network | ![Temperatures page with CPU and GPU readings and a line graph](docs/media/screens/5.png)<br>Page 5: temperatures |
 
-The Bar's display is 72 by 16 pixels. Page 1 uses simulated readings. The other pages shown here use live readings from an Apple Silicon Mac. The images from [`bar/screenshots`](bar/screenshots) are enlarged ten times. The [configuration guide](docs/configuration.md) shows the other pages and widgets.
+The Bar's display is 72 by 16 pixels. These captures show the default BusyMon pages with simulated Mac readings in the BUSY Bar Emulator. The images from [`bar/screenshots`](bar/screenshots) are enlarged ten times. The [configuration guide](docs/configuration.md) shows the other pages and widgets.
 
 </details>
 

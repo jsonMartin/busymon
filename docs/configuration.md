@@ -81,9 +81,9 @@ Each widget has a **Show widget** switch. Turning it off clears the slots assign
 | | |
 | --- | --- |
 | ![SSD page with read and write rates and a line graph](media/screens/4.png)<br>SSD, full width | ![Per-core CPU page with one bar per core](media/screens/6.png)<br>Per-core CPU |
-| ![Fans page with fan speeds](media/screens/7.png)<br>Fans | ![CPU, GPU and RAM tiles in fixed colors](media/screens/8.png)<br>CPU, GPU and RAM in fixed colors |
+| ![Fans page with fan speeds](media/screens/7.png)<br>Fans | ![Memory pressure percentage above its history graph](media/screens/8.png)<br>Memory pressure |
 
-BusyMon rendered these frames from live readings on an Apple Silicon Mac. The images are enlarged ten times.
+The BUSY Bar Emulator rendered these default BusyMon pages from simulated Mac readings. The images are enlarged ten times.
 
 ## Units
 

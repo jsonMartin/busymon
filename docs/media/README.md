@@ -11,7 +11,7 @@ Every image in the README and docs lives here under a fixed name. To swap one, r
 | `feature-colors.png` | README, "Why BusyMon" | Promo still 3: color follows utilization, with the 1.0.0 default levels in its legend | A newer still |
 | `feature-thresholds.png` | README, "Why BusyMon" | Promo still 4: custom threshold colors | A newer still |
 | `feature-layouts.png` | README, "Why BusyMon", and the configuration guide | Promo still 5: the five layouts | A newer still |
-| `screens/1.png` to `screens/10.png` | README and the configuration guide | The catalog screenshots in `bar/screenshots`, enlarged ten times. Screen 1 uses simulated readings. Screens 2–8 show live readings rendered by BusyMon on an Apple Silicon Mac. Screens 9 and 10 show NO MAC. | Regenerate after the catalog screenshots change |
+| `screens/1.png` to `screens/10.png` | README and the configuration guide | The catalog screenshots in `bar/screenshots`, enlarged ten times. Screens 1–8 show default BusyMon pages driven by simulated Mac readings in the BUSY Bar Emulator. Screens 9 and 10 show the two NO MAC prompts. | Regenerate after the catalog screenshots change |
 
 ## Regenerating the enlarged screenshots
 
