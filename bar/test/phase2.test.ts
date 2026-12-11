@@ -212,11 +212,15 @@ test("the encoder wraps through the five configured pages and refreshes settings
     }
     if (url.pathname === "/api/display/draw" && request.method === "DELETE") {
       const { application_name, element_ids } = await request.json() as {
-        application_name: string; element_ids: string[];
+        application_name: string; element_ids?: string[];
       };
       expect(application_name).toBe(manifest.id);
       frameRequests.push("clear");
-      for (const id of element_ids) display.delete(id);
+      if (element_ids) {
+        for (const id of element_ids) display.delete(id);
+      } else {
+        display.clear();
+      }
       return Response.json({ result: "OK" });
     }
     throw new Error(`Unexpected request ${request.method} ${request.url}`);
@@ -283,6 +287,9 @@ test("the encoder wraps through the five configured pages and refreshes settings
     expect(requests).toBe(2);
     expect([...display.values()].map(({ x, y }) => [x, y])).toEqual([[3, 0], [20, 0], [37, 0], [54, 0]]);
     expect(splitXpm(display.get(TILE_IDS[0])!).rows.every((row) => row === ".".repeat(15))).toBe(true);
+    input({ key: "back", action: "short" });
+    await unbound.promise;
+    expect(display.size).toBe(0);
   } finally {
     input({ key: "back", action: "short" });
     initialSettings.resolve(Response.json({ version: 1, values: {} }));

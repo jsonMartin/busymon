@@ -16,6 +16,8 @@ Commands below use `./install.sh` from a checkout. If you installed with the one
 
 DEMO means the Bar app has not received a current sample from the companion, so it is showing simulated readings. Every DEMO screen carries the **DEMO** label.
 
+Run `busymon-companion doctor` on the Mac for a report on the USB link, listener, startup, and firewall. The report gives the reason and a suggested next step for each check that needs attention.
+
 1. Check that the Bar is connected to the Mac by USB, with a cable that carries data.
 2. Check that the companion is running. If it is not set to start at login, run it in a terminal: `~/.local/bin/busymon-companion` after the installer, or `~/.cargo/bin/busymon-companion` after `cargo install`. Run only one companion at a time.
 3. If the macOS Application Firewall asked about incoming connections and you chose Deny, allow incoming connections for `busymon-companion` in the firewall's settings.
