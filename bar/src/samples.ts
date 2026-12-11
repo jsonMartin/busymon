@@ -1,4 +1,4 @@
-import { WIDGETS } from "./settings";
+import { RAM_PRESSURE_HISTORY, WIDGETS } from "./settings";
 import type { Page, RamSource, Widget } from "./settings";
 
 export const POLL_MS = 1000;
@@ -44,7 +44,9 @@ export function pageMetricIds(
   pages: readonly Page[], metrics: ReadonlyMap<string, Metric> = EMPTY_METRICS, ramSource?: RamSource,
 ): string[] {
   const slots = new Set(pages.flatMap((page) => page.slots));
-  if (ramSource === "alternate" && slots.has("ram")) slots.add("pressure");
+  if (slots.has(RAM_PRESSURE_HISTORY)) slots.add("ram");
+  const pressureHistory = pages.some((page) => page.layout !== "grid" && page.slots.includes(RAM_PRESSURE_HISTORY));
+  if (pressureHistory || ramSource === "alternate" && slots.has("ram")) slots.add("pressure");
   const ids: string[] = [];
   for (const widget of WIDGETS) {
     if (!slots.has(widget) || widget === "fans" || widget === "cores") continue;
