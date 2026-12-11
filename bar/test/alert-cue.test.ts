@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { XpmBitmapElement } from "@busy-app/busy-lib";
 import schema from "../src/appmeta/settings.json";
+import { POLL_MS } from "../src/samples";
 import { normalizeSettings, SETTINGS_VERSION } from "../src/settings";
 import { renderMessage, TILE_IDS } from "../src/tiles";
 import { catalogue, project, snapshot } from "./feed";
@@ -59,7 +60,13 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
   };
   globalThis.localStorage = stubStorage({ rotate: "off" });
   Date.now = () => now;
-  globalThis.setInterval = ((callback: () => void) => { poll = callback; }) as typeof setInterval;
+  globalThis.setInterval = ((callback: () => void, delay: number) => {
+    if (delay === POLL_MS) {
+      poll = callback;
+      return;
+    }
+    return original.interval(callback, delay);
+  }) as typeof setInterval;
   console.error = (message) => { errors.push(String(message)); };
   const restoreFetch = mockFirmwareFetch(async (request) => {
     const url = new URL(request.url);
@@ -373,6 +380,69 @@ test("a cue whose draw takes longer than two seconds still becomes visible and p
   }
 });
 
+test("a single widget returns before cue expiry while audio play is still pending", async () => {
+  const app = alertApp({ output: "chime" });
+  const playing = Promise.withResolvers<void>();
+  try {
+    await import("../src/main?pending-audio-redraw");
+    await Bun.sleep(0);
+    expect([...app.display.keys()]).toEqual([TILE_IDS[0]]);
+    await app.advance(1_000, 2, 0.95);
+    app.holdPlay(playing.promise);
+    const cueAt = performance.now();
+    await app.advance(2_000, 3, 0.95);
+    expect(app.display.get(TILE_IDS[0])).toEqual(expectedPulse);
+    expect(app.outputs).toEqual(["pulse", "play"]);
+
+    await Bun.sleep(2_150);
+    const restored = app.display.get(TILE_IDS[0]);
+    expect(restored).toBeDefined();
+    expect(restored?.timeout).toBeUndefined();
+    expect(performance.now() - cueAt).toBeLessThan(3_000);
+    await app.advance(4_500, 4, 0.8);
+    expect(app.display.get(TILE_IDS[0])?.data).not.toEqual(restored?.data);
+    expect(app.errors).toEqual([]);
+  } finally {
+    playing.resolve();
+    await app.dispose();
+  }
+});
+
+test("a single widget returns before cue expiry when the redraw timeout never fires", async () => {
+  const app = alertApp();
+  const timeout = globalThis.setTimeout;
+  let dropped = 0;
+  globalThis.setTimeout = ((callback: () => void, delay: number, ...args: unknown[]) => {
+    if (delay === 2_000) {
+      dropped++;
+      return timeout(() => {}, delay);
+    }
+    return timeout(callback, delay, ...args);
+  }) as typeof setTimeout;
+  try {
+    await import("../src/main?missing-cue-timeout");
+    await Bun.sleep(0);
+    expect([...app.display.keys()]).toEqual([TILE_IDS[0]]);
+    await app.advance(1_000, 2, 0.95);
+    const cueAt = performance.now();
+    await app.advance(2_000, 3, 0.95);
+    expect(app.display.get(TILE_IDS[0])).toEqual(expectedPulse);
+    expect(dropped).toBe(1);
+
+    await Bun.sleep(2_400);
+    const restored = app.display.get(TILE_IDS[0]);
+    expect(restored).toBeDefined();
+    expect(restored?.timeout).toBeUndefined();
+    expect(performance.now() - cueAt).toBeLessThan(3_000);
+    await app.advance(4_600, 4, 0.8);
+    expect(app.display.get(TILE_IDS[0])?.data).not.toEqual(restored?.data);
+    expect(app.errors).toEqual([]);
+  } finally {
+    globalThis.setTimeout = timeout;
+    await app.dispose();
+  }
+});
+
 test("short Back drops a pulse queued behind another draw before clearing the display", async () => {
   const app = alertApp({ output: "chime" });
   const drawing = Promise.withResolvers<void>();
@@ -461,15 +531,19 @@ test.each(["settings", "short Back"])("%s stops an in-flight chime after play se
     if (cancel === "settings") {
       app.setOptions({ output: "led" });
       await app.advance(10_000, 4, 0.95);
+      expect(app.display.get(TILE_IDS[0])?.timeout).toBeUndefined();
+      expect(app.outputs).toEqual(["pulse", "play"]);
     } else {
       app.back();
+      await Bun.sleep(0);
+      expect(app.display.size).toBe(0);
+      expect(app.outputs).toEqual(["pulse", "play", "clear"]);
     }
-    expect(app.outputs).toEqual(["pulse", "play"]);
 
     playing.resolve();
     if (cancel === "short Back") await app.closed;
     else await Bun.sleep(0);
-    expect(app.outputs).toEqual(cancel === "short Back" ? ["pulse", "play", "stop", "clear"] : ["pulse", "play", "stop"]);
+    expect(app.outputs).toEqual(cancel === "short Back" ? ["pulse", "play", "clear", "stop"] : ["pulse", "play", "stop"]);
     expect(app.display.get(TILE_IDS[0])?.timeout).toBeUndefined();
     expect(app.errors).toEqual([]);
   } finally {
