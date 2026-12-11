@@ -20,17 +20,12 @@ At 72, 35, 22 and 15 pixels wide, each history column SHALL show a gray shell sc
 
 ### Requirement: RAM and pressure readings
 
-The RAM number SHALL use the plain RAM tile's color for the same settings and sample when the tile shows a pressure reading, and the current pressure level's color otherwise, falling back to the plain RAM color when the level is unknown. At full width, show a gray RAM label and the RAM percentage on the left, and a gray PRESS label with the pressure percentage in its level color on the right. At 35, 22 and 15 pixels wide, match the plain RAM header's label and unit.
+The RAM number SHALL use the same color as a plain RAM tile with the same settings and sample, whether or not the tile shows a pressure reading. Choosing RAM's **System state** color mode colors it by pressure level. At full width, show a gray RAM label and the RAM percentage on the left, and a gray PRESS label with the pressure percentage in its level color on the right. At 35, 22 and 15 pixels wide, match the plain RAM header's label and unit.
 
 #### Scenario: Change RAM color settings
 
 - **WHEN** the RAM color mode changes from a usage gradient to a fixed color
-- **THEN** wherever the tile shows a pressure reading, the RAM number takes the fixed color and the pressure core and pressure number retain their pressure-level colors.
-
-#### Scenario: Narrow tile without the corner reading
-
-- **WHEN** a three-column RAM pressure history tile renders a warning pressure level with **Show pressure % on narrow tiles** off
-- **THEN** the RAM number is amber, matching the pressure core, whatever the RAM color mode.
+- **THEN** the RAM number takes the fixed color and the pressure core and pressure number retain their pressure-level colors.
 
 ### Requirement: Optional corner pressure reading
 
