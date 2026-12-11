@@ -663,8 +663,10 @@ export function renderTiles(
   const count = LAYOUT_SLOTS[layout];
   const grid = layout === "grid";
   const columns = grid ? 2 : count;
-  const gutter = [0, 2, 3, 4][columns - 1];
+  const gutter = columns > 1 ? 2 : 0;
   const width = TILE_WIDTH[layout];
+  // Tiles are centered: three columns leave 1 dark pixel at each panel edge, four columns leave 3.
+  const edge = (FRONT_WIDTH - columns * width - (columns - 1) * gutter) / 2;
   const height = grid ? 7 : FRONT_HEIGHT;
   const alternate = widgets.ram.source === "alternate" && alternateRamPressure && frame.columns.has("mem.pressure");
   const badgeSlot = grid ? 2 : 0;
@@ -694,7 +696,7 @@ export function renderTiles(
     }
     return {
       type: "xpmbitmap", id: TILE_IDS[slot], display: "front", align: "top_left",
-      x: (slot % columns) * (width + gutter), y: grid && slot >= 2 ? 9 : 0,
+      x: edge + (slot % columns) * (width + gutter), y: grid && slot >= 2 ? 9 : 0,
       data: xpm(bitmap),
     };
   });

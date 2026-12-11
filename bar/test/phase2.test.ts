@@ -78,7 +78,7 @@ for (const [index, name] of order.entries()) {
     const page = PAGES[index];
     expect(frameHash(renderTiles(frame, page, approvedWidgets, { showPercent }))).toBe(approved.rgbSha256[name]);
     expect(frameHash(renderTiles(frame, page, approvedWidgets))).toBe(name === "A"
-      ? "3de88affb766a8d37850ab58830495aa00ddd3af0bf5c26bc5b507897aa07754" : approved.rgbSha256[name]);
+      ? "9dab28b42d052a1954c0082248724afbfa2840573293ac66c0950df99c8ecc23" : approved.rgbSha256[name]);
   });
 }
 
@@ -281,7 +281,7 @@ test("the encoder wraps through the five configured pages and refreshes settings
     await Bun.sleep(0);
     expect(settingsReads).toBe(2);
     expect(requests).toBe(2);
-    expect([...display.values()].map(({ x, y }) => [x, y])).toEqual([[0, 0], [19, 0], [38, 0], [57, 0]]);
+    expect([...display.values()].map(({ x, y }) => [x, y])).toEqual([[3, 0], [20, 0], [37, 0], [54, 0]]);
     expect(splitXpm(display.get(TILE_IDS[0])!).rows.every((row) => row === ".".repeat(15))).toBe(true);
   } finally {
     input({ key: "back", action: "short" });
