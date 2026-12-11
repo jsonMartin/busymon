@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Show how RAM use and system pressure changed over time in an opt-in BUSY Bar slot, with a color-independent cue for current pressure and a marker for reported swap use.
+Show RAM use and system pressure over time in an opt-in BUSY Bar slot.
 
 ## Requirements
 
@@ -13,64 +13,43 @@ The existing slot picker SHALL offer **RAM pressure history**. A plain **RAM** s
 #### Scenario: Compare the two slot choices
 
 - **WHEN** a page shows the opt-in slot beside plain RAM
-- **THEN** only the opt-in Used graph uses the pressure overlay. Check the full, split, three- and four-column widths, grid fallback and both rotation modes.
+- **THEN** only the opt-in Used graph uses the pressure overlay. The grid continues to use the plain RAM meter and rotation preserves the configured slot.
 
-### Requirement: Pressure-tinted history
+### Requirement: Layered RAM and pressure history
 
-History columns SHALL keep their usual memory-use heights and use the pressure level from the same sample. Levels `1`, `2` and `4` use the configured RAM low, mid and high colors. A column with unknown pressure SHALL use neutral ink. Missing memory samples SHALL leave gaps.
+At 72, 35, 22 and 15 pixels wide, each history column SHALL show a gray shell scaled to RAM used and a colored core scaled to pressure, sharing the baseline on row 15 and a height of 10 rows. The core is drawn over the shell, even when pressure exceeds RAM use. The sample's macOS pressure level selects green for normal (1), amber for warning (2), red for critical (4), or gray when the level is unknown. Each column uses a dim body and a brighter top. A missing sample leaves that layer blank.
 
-#### Scenario: Warning after normal
+#### Scenario: Pressure changes independently of RAM use
 
-- **WHEN** a warning sample follows a normal sample
-- **THEN** The current column uses the mid color and the header has two marks. Older columns keep the color of their own samples.
+- **WHEN** a normal sample is followed by a warning sample at the same RAM usage and a higher pressure percentage
+- **THEN** the gray shell keeps its height, the new core rises to the new pressure with amber ink, and the older core stays green at its original height.
 
-#### Scenario: Pressure history in the first DEMO slot
+### Requirement: RAM and pressure readings
 
-- **WHEN** the four-column DEMO page starts with a 15-pixel pressure history tile and two renders share the current reading but the 14 preceding pressure codes are all normal in one render and all critical in the other
-- **THEN** draw the yellow DEMO badge in that tile's header in place of the label and numeric reading. Keep the pressure marks, swap marker and history visible. The two histories render differently below the same header. Live mode with identical readings restores the RAM header and leaves the graph unchanged. Preserve badge behavior in other layouts and widgets.
+The RAM number SHALL use the same color as a plain RAM tile with the same settings and sample. At full width, show a gray RAM label and the RAM percentage on the left. Show a gray PRESS label and the current percentage in its pressure-level color on the right. At 35, 22 and 15 pixels wide, match the plain RAM header, including its label and unit.
 
-#### Scenario: Incomplete history
+#### Scenario: Change RAM color settings
 
-- **WHEN** a sample has an unknown pressure code or memory use is missing
-- **THEN** use neutral ink for the pressure color or leave a gap for missing memory.
+- **WHEN** the RAM color mode changes from a usage gradient to a fixed color
+- **THEN** the RAM number takes the fixed color and the pressure core and pressure number retain their pressure-level colors.
 
-### Requirement: Color-independent current pressure
+### Requirement: Optional corner pressure reading
 
-The row below the header SHALL show one mark for normal, two for warning and three for critical pressure. The marks SHALL remain distinguishable at zero use and when all configured colors match. Missing, invalid or stale current pressure SHALL leave the row without pressure marks.
+The RAM settings SHALL offer **Show pressure % on narrow tiles**, defaulting to off, including for existing settings without the key. When enabled on a 35-, 22- or 15-pixel RAM pressure history tile, show the current pressure in its pressure-level color at the bottom right, starting at row 11, with a dark box and one dark pixel of left margin. The corner reading uses a percent sign when the RAM header shows one. The full-width tile always shows pressure in its header.
 
-#### Scenario: Normal pressure
+#### Scenario: Enable the corner reading
 
-- **WHEN** the current sample has normal pressure
-- **THEN** The current column uses the low color and the header has one pressure mark.
+- **WHEN** the toggle is enabled on a split page and then on a four-column page
+- **THEN** the split tile shows both percent signs and the four-column tile shows both as bare numbers. Turning the toggle off clears the corner reading and restores the graph in that space.
 
-#### Scenario: Warning pressure
+### Requirement: DEMO and display palette
 
-- **WHEN** the current sample has warning pressure
-- **THEN** the current column uses the mid color and the header has two marks.
+The history tile SHALL render the same graph and readings in labeled DEMO mode using synthetic samples. When the first tile in four columns is RAM pressure history, the DEMO badge replaces its header without covering the graph or corner number. Use the same header placement in three columns when the first tile has a corner pressure reading. Every tile bitmap SHALL fit the 32-color XPM palette limit.
 
-#### Scenario: Critical pressure
+#### Scenario: Compare normal and critical DEMO history
 
-- **WHEN** the current sample has critical pressure
-- **THEN** The current column uses the high color and the header has three marks, including at zero use.
-
-#### Scenario: Same colors or missing current pressure
-
-- **WHEN** all colors match, or pressure is stale, missing or invalid
-- **THEN** marks remain distinguishable at matching colors and zero use. Invalid current pressure leaves no marks.
-
-### Requirement: Swap marker
-
-A fresh positive `mem.swap.used` reading SHALL show an `S` over the oldest end of the graph. The marker SHALL clear at zero, on missing data or when the current sample becomes stale. It SHALL leave the newest graph columns visible. The existing Mac companion does not publish this optional reading. The Bar's labeled DEMO feed provides synthetic swap without changing the companion.
-
-#### Scenario: Swap appears and clears
-
-- **WHEN** fresh positive swap is followed by a fresh zero or missing value
-- **THEN** A fresh positive swap value draws `S`. The next fresh zero or missing value removes it without changing the other columns.
-
-#### Scenario: Stale swap
-
-- **WHEN** a positive swap sample becomes stale
-- **THEN** clear the marker and leave the newest history columns visible.
+- **WHEN** two four-column DEMO frames have the same current reading but different preceding pressure levels
+- **THEN** the first tile has an identical DEMO badge in both frames and shows the corresponding history colors below it.
 
 ### Requirement: Physical demo and distribution boundary
 
@@ -79,4 +58,4 @@ A physical demonstration SHALL use a sideloaded development build on a Bar paire
 #### Scenario: Observe one full demo cycle
 
 - **WHEN** the three-column page selects RAM pressure history and BusyMon starts without a running companion
-- **THEN** observe a full labeled DEMO cycle, distinguish the pressure marks independently of color, check older columns retain their hues, and see `S` appear and clear.
+- **THEN** the labeled DEMO shows varying RAM and pressure heights with the pressure level of each sample visible in the history.
