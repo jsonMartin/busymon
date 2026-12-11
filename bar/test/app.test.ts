@@ -5,7 +5,7 @@ import manifest from "../src/appmeta/manifest.json";
 import schema from "../src/appmeta/settings.json";
 import { tileColors } from "../src/colors";
 import { DEMO_CATALOGUE, DEMO_COLS, DEMO_RAM_TOTAL, demoBody } from "../src/demo";
-import { LATE_MS, MEMORY_PRESSURE_LEVEL, SampleWindow, pageMetricIds } from "../src/samples";
+import { LATE_MS, MEMORY_PRESSURE_LEVEL, SampleWindow, STALE_MS, pageMetricIds } from "../src/samples";
 import { LAYOUT_SLOTS, WIDGETS, normalizeSettings, rotationPages } from "../src/settings";
 import type { Layout, Page } from "../src/settings";
 import { catalogue, project, snapshot, windowFor } from "./feed";
@@ -46,7 +46,7 @@ async function withApp(
     respondWith: (next: Companion) => void;
     display: Map<string, XpmBitmapElement>;
     draws: XpmBitmapElement[][];
-    clears: string[][];
+    clears: (string[] | "app")[];
     feedRequests: URL[];
     errors: string[];
     storage: Storage;
@@ -69,7 +69,7 @@ async function withApp(
   const unbound = Promise.withResolvers<void>();
   const display = new Map<string, XpmBitmapElement>();
   const draws: XpmBitmapElement[][] = [];
-  const clears: string[][] = [];
+  const clears: (string[] | "app")[] = [];
   const feedRequests: URL[] = [];
   const errors: string[] = [];
   let now = 0;
@@ -109,9 +109,14 @@ async function withApp(
       return Response.json({ result: "OK" });
     }
     if (url.pathname === "/api/display/draw" && request.method === "DELETE") {
-      const { element_ids: ids } = await request.json() as { element_ids: string[] };
-      clears.push(ids);
-      for (const id of ids) display.delete(id);
+      const { application_name, element_ids: ids } = await request.json() as { application_name: string; element_ids?: string[] };
+      if (application_name !== manifest.id) throw new Error("Display clear must be scoped to BusyMon");
+      clears.push(ids ?? "app");
+      if (ids) {
+        for (const id of ids) display.delete(id);
+      } else {
+        display.clear();
+      }
       return Response.json({ result: "OK" });
     }
     throw new Error(`Unexpected request ${request.method} ${request.url}`);
@@ -168,7 +173,7 @@ test("poll timeouts and late failures each log once until a good sample", async 
     await advance(7_000);
     expect(errors).toEqual([timeout, unavailable]);
 
-    respondWith(() => Response.json({ ...demoBody(2), age: LATE_MS }));
+    respondWith(() => Response.json({ ...demoBody(2), age: STALE_MS }));
     await advance(8_000);
     respondWith(fail);
     await advance(9_000);
@@ -262,7 +267,7 @@ test("OK out of DEMO shows No Mac even after a stale sample, and OK starts DEMO 
 });
 
 test("a companion whose first sample is already stale still lets DEMO start at three seconds", async () => {
-  const stale = () => Response.json({ ...demoBody(1), age: 2_000 });
+  const stale = () => Response.json({ ...demoBody(1), age: STALE_MS });
   const badged = (tiles: Iterable<XpmBitmapElement>) => [...tiles].some((tile) => rgbHash(tile, 15) === BADGE_NARROW);
   await withApp("stale-cold", stale, async ({ advance, display }) => {
     await advance(2_999);
@@ -449,7 +454,7 @@ test("DEMO advances during a stalled poll and every draw carries the approved ba
     }
     expect(polls).toBe(1);
     await send({ key: "back", action: "short" });
-    expect(clears.at(-1)).toEqual([...TILE_IDS]);
+    expect(clears.at(-1)).toBe("app");
     expect(display.size).toBe(0);
     stalled.resolve(Response.json(demoBody(1)));
   }, values);
@@ -1216,7 +1221,7 @@ test("storage errors leave BusyMon opening, turning pages, toggling rotation and
     await send({ key: "start", action: "short" });
     expect(rgbHash(display.get(TILE_IDS[0])!)).toBe(rgbHash(renderMessage(["ROTATE OFF", "TURN TO PAGE"])));
     await send({ key: "back", action: "short" });
-    expect(clears.at(-1)).toEqual([...TILE_IDS]);
+    expect(clears.at(-1)).toBe("app");
     expect(display.size).toBe(0);
   }, DEFAULT_PAGE_VALUES, undefined, broken);
 });
