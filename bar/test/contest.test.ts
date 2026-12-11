@@ -431,7 +431,8 @@ test("DEMO advances during a stalled poll and every draw carries the approved ba
       return stalled.promise;
     });
     for (const [index, [slot, x, y, width]] of [
-      [0, 0, 0, 15], [0, 0, 0, 17], [0, 0, 0, 17], [0, 0, 0, 17], [2, 0, 9, 17],
+      // The three-column page starts one pixel in from the panel edge.
+      [0, 0, 0, 15], [0, 0, 0, 17], [0, 1, 0, 17], [0, 0, 0, 17], [2, 0, 9, 17],
     ].entries()) {
       if (index > 0) await send({ key: "encoder", action: "clockwise" });
       const beforeTick = draws.length;

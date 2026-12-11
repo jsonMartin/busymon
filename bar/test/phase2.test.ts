@@ -78,7 +78,7 @@ for (const [index, name] of order.entries()) {
     const page = PAGES[index];
     expect(frameHash(renderTiles(frame, page, approvedWidgets, { showPercent }))).toBe(approved.rgbSha256[name]);
     expect(frameHash(renderTiles(frame, page, approvedWidgets))).toBe(name === "A"
-      ? "3de88affb766a8d37850ab58830495aa00ddd3af0bf5c26bc5b507897aa07754" : approved.rgbSha256[name]);
+      ? "9dab28b42d052a1954c0082248724afbfa2840573293ac66c0950df99c8ecc23" : approved.rgbSha256[name]);
   });
 }
 

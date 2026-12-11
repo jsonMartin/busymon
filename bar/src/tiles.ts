@@ -619,7 +619,10 @@ export function renderTiles(
   const count = LAYOUT_SLOTS[layout];
   const grid = layout === "grid";
   const columns = grid ? 2 : count;
-  const gutter = [0, 2, 3, 4][columns - 1];
+  // Three 22-pixel tiles with 2-pixel gaps leave one dark column at each edge of the 72-pixel panel.
+  // Two and four columns can't narrow their gaps and keep equal, centered tiles.
+  const gutter = [0, 2, 2, 4][columns - 1];
+  const edge = columns === 3 ? 1 : 0;
   const width = TILE_WIDTH[layout];
   const height = grid ? 7 : FRONT_HEIGHT;
   // The badge sits in the screen's bottom-left tile, over the oldest graph samples.
@@ -644,7 +647,7 @@ export function renderTiles(
     if (demo && slot === badgeSlot) paintDemoBadge(bitmap);
     return {
       type: "xpmbitmap", id: TILE_IDS[slot], display: "front", align: "top_left",
-      x: (slot % columns) * (width + gutter), y: grid && slot >= 2 ? 9 : 0,
+      x: edge + (slot % columns) * (width + gutter), y: grid && slot >= 2 ? 9 : 0,
       data: xpm(bitmap),
     };
   });
