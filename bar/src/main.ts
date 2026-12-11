@@ -1,9 +1,8 @@
 import { device } from "@shared/device";
 import { AlertEvaluator } from "./alerts";
-import type { AlertEvent } from "./alerts";
 import manifest from "./appmeta/manifest.json";
 import { DEMO_CATALOGUE, DEMO_COLS, demoBody } from "./demo";
-import { CATALOGUE, HISTORY_SIZE, LATE_MS, POLL_MS, SampleWindow } from "./samples";
+import { CATALOGUE, HISTORY_SIZE, LATE_MS, POLL_MS, SampleWindow, STALE_MS } from "./samples";
 import { normalizeSettings, RAM_PRESSURE_HISTORY, rotationPages, SETTINGS_REFRESH_MS, SETTINGS_VERSION } from "./settings";
 import type { ConfiguredPage, Layout, Settings } from "./settings";
 import { renderMessage, renderTiles, TILE_IDS } from "./tiles";
@@ -84,7 +83,6 @@ function main(): void {
   let drawPending = false;
   let alerts: AlertEvaluator | undefined;
   let alertRevision = 0;
-  let pendingAlert: AlertEvent | undefined;
   let alertTimer: ReturnType<typeof setTimeout> | undefined;
   let chime: "starting" | ReturnType<typeof setTimeout> | undefined;
   let chimeStopPending = false;
@@ -120,11 +118,11 @@ function main(): void {
     }
     const revision = alertRevision;
     const rule = settings.alerts;
-    const event = pendingAlert;
-    pendingAlert = undefined;
-    const pulse = event && alerts?.cueStarted(event)
+    const event = demo ? undefined : alerts?.pendingCue;
+    // Give the app's redraw time to replace the cue before the firmware can display Loading.
+    const pulse = event
       ? { ...renderMessage(event.metric === "cpu" ? ["CPU HIGH", `LIMIT ${rule.threshold}%`]
-        : ["MEM PRESSURE", "CRITICAL"]), timeout: ALERT_CUE_SECONDS }
+        : ["MEM PRESSURE", "CRITICAL"]), timeout: ALERT_CUE_SECONDS + 1 }
       : undefined;
     const page = pages[pageIndex];
     const offlineFor = now - noMacAt();
@@ -150,17 +148,12 @@ function main(): void {
     if (badge && !elements.includes(badge)) elements.push(badge);
     const oldCount = displayed?.tiles.length ?? 0;
     await device.DisplayDraw({ application_name, priority: 50, elements });
-    if (pulse && !stopped && revision === alertRevision) {
+    if (event && !stopped && revision === alertRevision && alerts?.cueStarted(event)) {
       alertTimer = setTimeout(() => {
         alertTimer = undefined;
         redraw();
       }, ALERT_CUE_SECONDS * 1_000);
     }
-    // With no app tiles on screen, the firmware inserts its own Loading message.
-    if (!stopped && oldCount > tiles.length) {
-      await device.DisplayClear({ application_name, element_ids: TILE_IDS.slice(tiles.length, oldCount) });
-    }
-    displayed = { layout, tiles: tiles.map(({ data }) => data) };
     if (pulse && rule.output === "chime" && revision === alertRevision && alertTimer !== undefined) {
       if (chime !== undefined && chime !== "starting") clearTimeout(chime);
       chime = "starting";
@@ -177,11 +170,14 @@ function main(): void {
       }
       if (chime === "starting") chime = setTimeout(() => { chime = undefined; }, CHIME_WINDOW_MS);
     }
+    if (!stopped && oldCount > tiles.length) {
+      await device.DisplayClear({ application_name, element_ids: TILE_IDS.slice(tiles.length, oldCount) });
+    }
+    displayed = { layout, tiles: tiles.map(({ data }) => data) };
   }
 
   function cancelAlert(): void {
     alertRevision++;
-    pendingAlert = undefined;
     if (alertTimer !== undefined) clearTimeout(alertTimer);
     alertTimer = undefined;
     if (chime !== undefined) {
@@ -285,7 +281,9 @@ function main(): void {
       if (stopped || url !== samples.url()) return false;
       const now = clock();
       const late = now - started >= LATE_MS;
-      const evaluator = revision === alertRevision && alertEnabled ? alerts : undefined;
+      // A late reply leaves DEMO on screen, even if its sample age is usable for alerts on a live page.
+      const evaluator = revision === alertRevision && alertEnabled && !(late && (demo || demoDeclined))
+        ? alerts : undefined;
       try {
         if (!late || evaluator) {
           if (url === CATALOGUE) {
@@ -293,10 +291,10 @@ function main(): void {
             configureFeed();
           } else if (samples.accept(body, late ? undefined : now, evaluator && ((sample) => {
             offered = true;
-            pendingAlert = evaluator.evaluate(sample) ?? pendingAlert;
+            evaluator.evaluate(sample);
           }))) {
             freshAt = samples.sampleTime!;
-            if (now - freshAt < LATE_MS) {
+            if (now - freshAt < STALE_MS) {
               sampleErrors.clear();
               liveSeen = true;
               demo = undefined;

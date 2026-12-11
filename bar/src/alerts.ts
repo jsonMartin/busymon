@@ -1,7 +1,6 @@
 import type { AlertSample } from "./samples";
+import { STALE_MS } from "./samples";
 import type { AlertSettings } from "./settings";
-
-const ALERT_STALE_MS = 3_000;
 
 export type AlertEvent = Readonly<{
   metric: AlertSettings["metric"];
@@ -43,14 +42,22 @@ export class AlertEvaluator {
     }
     this.rule = rule;
     this.interrupt();
-    this.pending = undefined;
     this.cooldown = undefined;
     return true;
   }
 
   interrupt(): void {
+    this.disarm();
+    this.pending = undefined;
+  }
+
+  private disarm(): void {
     this.armed = false;
     this.firstHigh = undefined;
+  }
+
+  get pendingCue(): AlertEvent | undefined {
+    return this.pending;
   }
 
   cueStarted(event: AlertEvent): boolean {
@@ -67,10 +74,7 @@ export class AlertEvaluator {
     if (!this.rule.enabled) return;
     const previous = this.seen;
     const sameEpoch = previous?.epoch === epoch;
-    if (!sameEpoch) {
-      this.interrupt();
-      this.pending = undefined;
-    }
+    if (!sameEpoch) this.interrupt();
 
     // Empty replies have no sample position from which a new epoch can count cooldown.
     if (age !== null && this.cooldown && this.cooldown.epoch !== epoch) {
@@ -81,8 +85,8 @@ export class AlertEvaluator {
     const column = columns.get(this.rule.metric);
     const value = column === undefined ? undefined : cur[column];
     const high = isHigh(this.rule, value);
-    const fresh = age !== null && age < ALERT_STALE_MS && high !== undefined;
-    if (!fresh || (sameEpoch && last < previous.last)) this.interrupt();
+    const fresh = age !== null && age < STALE_MS && high !== undefined;
+    if (!fresh || (sameEpoch && last < previous.last)) this.disarm();
     if (sameEpoch && last <= previous.last) return;
     this.seen = { epoch, last };
     if (!fresh || value == null || column === undefined) return;
@@ -90,7 +94,7 @@ export class AlertEvaluator {
     if (sameEpoch && last !== previous.last + 1) {
       const bridged = last === previous.last + 2 && this.firstHigh !== undefined && high &&
         rows.some((row) => row[0] === last - 1 && isHigh(this.rule, row[column + 1]) === true);
-      if (!bridged) this.interrupt();
+      if (!bridged) this.disarm();
     }
     if (!high) {
       this.armed = true;
@@ -100,7 +104,7 @@ export class AlertEvaluator {
     if (!this.armed) return;
     if (this.firstHigh === undefined) {
       if (this.pending || this.cooldown) {
-        this.interrupt();
+        this.disarm();
         return;
       }
       this.firstHigh = last;
@@ -109,7 +113,7 @@ export class AlertEvaluator {
     if (last - this.firstHigh < this.rule.sustain) return;
     const event = { metric: this.rule.metric, value, epoch, last };
     this.pending = event;
-    this.interrupt();
+    this.disarm();
     return event;
   }
 }

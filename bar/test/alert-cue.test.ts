@@ -9,8 +9,8 @@ import { EMPTY_ADDED_PAGES, mockFirmwareFetch, stubStorage } from "./firmware-fe
 const cols = ["cpu", "gpu", "mem.pressure.level"];
 const empty = { layout: "full", slot_1: "none" };
 const alert = { enabled: true, metric: "cpu", threshold: 90, sustain: 1, cooldown: 1, output: "led" };
-const expectedPulse = { ...renderMessage(["CPU HIGH", "LIMIT 90%"]), timeout: 2 };
-const memoryPulse = { ...renderMessage(["MEM PRESSURE", "CRITICAL"]), timeout: 2 };
+const expectedPulse = { ...renderMessage(["CPU HIGH", "LIMIT 90%"]), timeout: 3 };
+const memoryPulse = { ...renderMessage(["MEM PRESSURE", "CRITICAL"]), timeout: 3 };
 const chimeRequest = { application_name: "io.github.jsonmartin.busymon", path: "sounds/threshold-chime.snd" };
 
 test("firmware settings keep upgrade-safe defaults and expose both metrics and outputs", () => {
@@ -22,7 +22,7 @@ test("firmware settings keep upgrade-safe defaults and expose both metrics and o
   expect(fields.output.options.map(({ value }) => value)).toEqual(["led", "chime"]);
 });
 
-function alertApp(initial: Partial<typeof alert> = {}) {
+function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" = "full") {
   const firmware = globalThis as typeof globalThis & {
     __BUSY_ADDR__?: string;
     listen: typeof listen;
@@ -43,9 +43,11 @@ function alertApp(initial: Partial<typeof alert> = {}) {
   let cpu = 0.8;
   let gpu = 0.1;
   let pressure: number | null = 1;
+  let age: number | null = 0;
   let nextSample: Promise<void> | undefined;
   let nextDraw: Promise<void | Response> | undefined;
   let nextPlay: Promise<void | Response> | undefined;
+  let nextClear: Response | undefined;
   let poll = () => {};
   let close = () => {};
   let options = { ...alert, ...initial };
@@ -64,7 +66,7 @@ function alertApp(initial: Partial<typeof alert> = {}) {
     if (url.pathname === "/v2/metrics") return Response.json(catalogue(1, cols));
     if (url.pathname === "/v2/samples") {
       projections.push(url);
-      const body = project(snapshot(1, last, cols, [cpu, gpu, pressure], []), url);
+      const body = project(snapshot(1, last, cols, [cpu, gpu, pressure], [], age), url);
       const gate = nextSample;
       nextSample = undefined;
       await gate;
@@ -72,7 +74,7 @@ function alertApp(initial: Partial<typeof alert> = {}) {
     }
     if (url.pathname === "/api/version") return Response.json({ api_semver: "27.16.0" });
     if (url.pathname === "/api/apps/settings") return Response.json({ version: 1, values: {
-      page_1: { layout: "full", slot_1: "gpu" }, page_2: empty, page_3: empty,
+      page_1: { layout, slot_1: "gpu", slot_2: layout === "split" ? "ram" : "none" }, page_2: empty, page_3: empty,
       page_4: empty, page_5: empty, ...EMPTY_ADDED_PAGES, alerts: options,
     } });
     if (url.pathname === "/api/display/draw" && request.method === "POST") {
@@ -94,6 +96,11 @@ function alertApp(initial: Partial<typeof alert> = {}) {
       const { application_name, element_ids } = await request.json() as { application_name: string; element_ids?: string[] };
       if (application_name !== chimeRequest.application_name) throw new Error("Display clear must be scoped to BusyMon");
       if (element_ids) {
+        if (nextClear) {
+          const rejected = nextClear;
+          nextClear = undefined;
+          return rejected;
+        }
         if ([...display.values()].some(({ timeout }) => timeout) && element_ids.some((id) => !display.has(id))) {
           throw new Error("Alert cleanup named absent elements");
         }
@@ -124,6 +131,8 @@ function alertApp(initial: Partial<typeof alert> = {}) {
     holdSample: (gate: Promise<void>) => { nextSample = gate; },
     holdDraw: (gate: Promise<void | Response>) => { nextDraw = gate; },
     holdPlay: (gate: Promise<void | Response>) => { nextPlay = gate; },
+    rejectClear: (result: Response) => { nextClear = result; },
+    setAge: (value: number) => { age = value; },
     setOptions: (values: Partial<typeof alert>) => { options = { ...options, ...values }; },
     advance: async (at: number, cursor: number, value: number, pressureLevel: number | null = 1) => {
       now = at;
@@ -229,6 +238,75 @@ test("a failed draw recovers without clearing guessed tile IDs or missing the ne
     expect(app.display.get(TILE_IDS[0])).toEqual(expectedPulse);
     expect(app.audio).toEqual([chimeRequest]);
     expect(app.errors).toHaveLength(1);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test("a failed cue draw leaves the event available for the next successful display", async () => {
+  const app = alertApp({ output: "chime" });
+  try {
+    await import("../src/main?retry-alert-draw");
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    app.holdDraw(Promise.resolve(Response.json({ error: "Draw conflict" }, { status: 409 })));
+    await app.advance(2_000, 3, 0.95);
+    expect(app.pulses).toEqual([]);
+    expect(app.audio).toEqual([]);
+
+    await app.advance(3_000, 4, 0.95);
+    expect(app.pulses).toEqual([expectedPulse]);
+    expect(app.audio).toEqual([chimeRequest]);
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Draw conflict"]);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test("a cue plays its chime even when clearing the previous layout fails", async () => {
+  const app = alertApp({ output: "chime" }, "split");
+  try {
+    await import("../src/main?cue-clear-conflict");
+    await Bun.sleep(0);
+    expect(app.display.size).toBe(2);
+    await app.advance(1_000, 2, 0.95);
+    app.rejectClear(Response.json({ error: "Clear conflict" }, { status: 409 }));
+    await app.advance(2_000, 3, 0.95);
+    expect(app.pulses).toEqual([expectedPulse]);
+    expect(app.audio).toEqual([chimeRequest]);
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Clear conflict"]);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test("live widgets and alerts share the sample age limit, and late replies leave DEMO silent", async () => {
+  const app = alertApp();
+  const demo = () => app.display.get(TILE_IDS[0])?.data.includes("* c #FFB000");
+  try {
+    app.setAge(3_000);
+    await import("../src/main?cue-demo-freshness");
+    await Bun.sleep(0);
+    await app.advance(3_100, 2, 0.8);
+    expect(demo()).toBe(true);
+
+    app.setAge(2_999);
+    for (const [time, cursor, value] of [[4_000, 3, 0.8], [6_000, 4, 0.95], [8_000, 5, 0.95]]) {
+      const delayed = Promise.withResolvers<void>();
+      app.holdSample(delayed.promise);
+      await app.advance(time, cursor, value);
+      await app.advance(time + 1_600, cursor, value);
+      delayed.resolve();
+      await Bun.sleep(0);
+      expect(demo()).toBe(true);
+      expect(app.pulses).toEqual([]);
+    }
+
+    await app.advance(10_000, 6, 0.8);
+    expect(demo()).toBe(false);
+    await app.advance(11_000, 7, 0.95);
+    await app.advance(12_000, 8, 0.95);
+    expect(app.pulses).toEqual([expectedPulse]);
   } finally {
     await app.dispose();
   }
