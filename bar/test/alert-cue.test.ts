@@ -42,12 +42,13 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
   const outputs: string[] = [];
   const audio: unknown[] = [];
   let now = 0;
+  let epoch = 1;
   let last = 1;
   let cpu = 0.8;
   let gpu = 0.1;
   let pressure: number | null = 1;
   let age: number | null = 0;
-  let nextSample: Promise<void> | undefined;
+  let nextSample: Promise<void | Response> | undefined;
   let nextDraw: Promise<void | Response> | undefined;
   let nextDrawAck: Promise<void> | undefined;
   let firmwareExpiry: ReturnType<typeof setTimeout> | undefined;
@@ -74,14 +75,13 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
   console.error = (message) => { errors.push(String(message)); };
   const restoreFetch = mockFirmwareFetch(async (request) => {
     const url = new URL(request.url);
-    if (url.pathname === "/v2/metrics") return Response.json(catalogue(1, cols));
+    if (url.pathname === "/v2/metrics") return Response.json(catalogue(epoch, cols));
     if (url.pathname === "/v2/samples") {
       projections.push(url);
-      const body = project(snapshot(1, last, cols, [cpu, gpu, pressure], [], age), url);
+      const body = project(snapshot(epoch, last, cols, [cpu, gpu, pressure], [], age), url);
       const gate = nextSample;
       nextSample = undefined;
-      await gate;
-      return Response.json(body);
+      return (await gate) ?? Response.json(body);
     }
     if (url.pathname === "/api/version") return Response.json({ api_semver: "27.16.0" });
     if (url.pathname === "/api/apps/settings") return Response.json({ version: 1, values: {
@@ -154,11 +154,12 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
   return {
     display, displayFrames, pulses, projections, errors, audio, outputs, closed: unbound.promise,
     back: () => close(),
-    holdSample: (gate: Promise<void>) => { nextSample = gate; },
+    holdSample: (gate: Promise<void | Response>) => { nextSample = gate; },
     holdDraw: (gate: Promise<void | Response>) => { nextDraw = gate; },
     holdDrawAck: (gate: Promise<void>) => { nextDrawAck = gate; },
     holdPlay: (gate: Promise<void | Response>) => { nextPlay = gate; },
     rejectClear: (result: Response) => { nextClear = result; },
+    setEpoch: (value: number) => { epoch = value; },
     setAge: (value: number) => { age = value; },
     setOptions: (values: Partial<typeof alert>) => { options = { ...options, ...values }; },
     advance: async (at: number, cursor: number, value: number, pressureLevel: number | null = 1) => {
@@ -376,15 +377,17 @@ test("live widgets and alerts share the sample age limit, and late replies leave
 });
 
 test.each([
-  ["a fast draw", 0, false],
-  ["a 1,200 ms acknowledgement", 1_200, false],
-  ["a 2,500 ms acknowledgement", 2_500, false],
-  ["pixels and acknowledgement delayed by 2,500 ms", 2_500, true],
-] as const)("a single widget shows a readable cue with %s", async (_case, delay, holdPixels) => {
+  ["a fast draw", 0, false, undefined],
+  ["a 1,200 ms acknowledgement", 1_200, false, undefined],
+  ["a 2,500 ms acknowledgement", 2_500, false, undefined],
+  ["pixels and acknowledgement delayed by 2,500 ms", 2_500, true, undefined],
+  ["an epoch change during a draw delayed by 2,500 ms", 2_500, true, "epoch"],
+  ["a failed poll during a draw delayed by 2,500 ms", 2_500, true, "poll"],
+] as const)("a single widget shows a readable cue with %s", async (_case, delay, holdPixels, interruption) => {
   const app = alertApp({ output: "chime" });
   const ack = Promise.withResolvers<void>();
   try {
-    await import(`../src/main?cue-ack-${delay}-${holdPixels}`);
+    await import(`../src/main?cue-ack-${delay}-${holdPixels}-${interruption}`);
     await Bun.sleep(0);
     await app.advance(1_000, 2, 0.95);
     expect([...app.display.keys()]).toEqual([TILE_IDS[0]]);
@@ -394,6 +397,15 @@ test.each([
     if (holdPixels) app.holdDraw(ack.promise);
     app.holdDrawAck(ack.promise);
     await app.advance(2_000, 3, 0.95);
+    if (interruption === "epoch") {
+      app.setEpoch(2);
+      await app.advance(3_000, 1, 0.95);
+      expect(app.projections.slice(-2).map((url) => url.searchParams.get("after"))).toEqual(["3", null]);
+    } else if (interruption === "poll") {
+      app.holdSample(Promise.resolve(Response.json({ v: 0 })));
+      await app.advance(3_000, 4, 0.95);
+      expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Unsupported sample version or step"]);
+    }
     await Bun.sleep(delay);
     expect(app.display.get(TILE_IDS[0])).toEqual(holdPixels ? widget : expectedPulse);
     expect(app.displayFrames).toHaveLength(first + (holdPixels ? 0 : 1));
@@ -410,6 +422,12 @@ test.each([
     expect(frames[1].at - frames[0].at).toBeGreaterThanOrEqual(2_000);
     expect(frames[1].at - acknowledgedAt).toBeGreaterThanOrEqual(2_000);
     expect(frames[1].at - requestedAt).toBeLessThan(5_000);
+    if (interruption) {
+      const last = interruption === "epoch" ? 1 : 4;
+      await app.advance(5_000, last + 1, 0.95);
+      await app.advance(6_000, last + 2, 0.95);
+      expect(app.pulses).toEqual([expectedPulse]);
+    }
     expect(app.outputs).toEqual(["pulse", "play"]);
     expect(app.audio).toEqual([chimeRequest]);
   } finally {
