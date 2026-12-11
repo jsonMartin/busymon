@@ -27,6 +27,26 @@ const PAGE_KEY = "page";
 const PAGE_SAVE_MS = 3_000;
 const pageKey = (page: ConfiguredPage) => `${page.number} ${page.slots.join()}`;
 
+async function clearOwnedDisplay(): Promise<void> {
+  // Read the firmware error directly because its fetch response lacks the SDK's clone().
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), 3_000);
+  try {
+    const response = await fetch(new Request(`${device.addr}/api/display/draw`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json", "X-API-Sem-Ver": device.apiSemver || manifest.api_version },
+      body: JSON.stringify({ application_name }),
+      signal: controller.signal,
+    }));
+    if (response.ok) return;
+    const body = await response.json().catch(() => undefined) as { error?: string } | undefined;
+    if (response.status === 400 && body?.error === "this application_name is currently not displaying anything") return;
+    throw new Error(body?.error || `Display clear HTTP ${response.status}`);
+  } finally {
+    clearTimeout(deadline);
+  }
+}
+
 function main(): void {
   const samples = new SampleWindow();
   let demo: SampleWindow | undefined;
@@ -111,7 +131,7 @@ function main(): void {
     if (stopped || !settings || alertTimer !== undefined) return;
     if (displayUncertain) {
       // A selective clear fails if any of its IDs are absent after a failed draw.
-      await device.DisplayClear({ application_name });
+      await clearOwnedDisplay();
       displayed = undefined;
       displayUncertain = false;
       if (stopped) return;
@@ -349,7 +369,7 @@ function main(): void {
       await draw;
       await stopCancelledChime();
       // The firmware rejects a list containing expired or absent element IDs.
-      await device.DisplayClear({ application_name });
+      await clearOwnedDisplay();
     } finally {
       setTimeout(unbind, 0);
     }

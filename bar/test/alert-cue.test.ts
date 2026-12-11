@@ -95,17 +95,20 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
     if (url.pathname === "/api/display/draw" && request.method === "DELETE") {
       const { application_name, element_ids } = await request.json() as { application_name: string; element_ids?: string[] };
       if (application_name !== chimeRequest.application_name) throw new Error("Display clear must be scoped to BusyMon");
+      if (nextClear) {
+        const rejected = nextClear;
+        nextClear = undefined;
+        return rejected;
+      }
       if (element_ids) {
-        if (nextClear) {
-          const rejected = nextClear;
-          nextClear = undefined;
-          return rejected;
-        }
         if ([...display.values()].some(({ timeout }) => timeout) && element_ids.some((id) => !display.has(id))) {
           throw new Error("Alert cleanup named absent elements");
         }
         for (const id of element_ids) display.delete(id);
       } else {
+        if (!display.size) {
+          return Response.json({ error: "this application_name is currently not displaying anything" }, { status: 400 });
+        }
         display.clear();
       }
       outputs.push("clear");
@@ -258,6 +261,41 @@ test("a failed cue draw leaves the event available for the next successful displ
     expect(app.pulses).toEqual([expectedPulse]);
     expect(app.audio).toEqual([chimeRequest]);
     expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Draw conflict"]);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test("an already-empty display lets a failed draw recover and short Back finish", async () => {
+  const app = alertApp();
+  try {
+    await import("../src/main?clear-expired-element");
+    await Bun.sleep(0);
+    app.display.clear();
+    app.holdDraw(Promise.resolve(Response.json({ error: "Draw conflict" }, { status: 409 })));
+    await app.advance(1_000, 2, 0.8);
+    expect(app.display.size).toBe(0);
+
+    await app.advance(2_000, 3, 0.8);
+    expect([...app.display.keys()]).toEqual([TILE_IDS[0]]);
+    app.display.clear();
+    app.back();
+    await app.closed;
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Draw conflict"]);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test("short Back reports other display-clear errors", async () => {
+  const app = alertApp();
+  try {
+    await import("../src/main?clear-other-error");
+    await Bun.sleep(0);
+    app.rejectClear(Response.json({ error: "Invalid clear" }, { status: 400 }));
+    app.back();
+    await app.closed;
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Invalid clear"]);
   } finally {
     await app.dispose();
   }
