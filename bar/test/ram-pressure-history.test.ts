@@ -186,7 +186,7 @@ test("RAM pressure history uses the usual grid meter and Alternate pressure tile
     .toEqual(renderTiles(samples, { ...page, slots: ["pressure"] }, widgets));
 });
 
-test("RAM pressure history fits the XPM palette at every width in DEMO and live mode", async () => {
+test("RAM pressure history fits the XPM palette at every width, color mode, and DEMO and live mode", async () => {
   const output = process.env.BUSYMON_RAM_CAPTURE_DIR;
   for (const [state, position] of [["normal", 90], ["warning", 105], ["critical", 112]] as const) {
     const window = new SampleWindow();
@@ -195,8 +195,9 @@ test("RAM pressure history fits the XPM palette at every width in DEMO and live 
     expect(window.accept(demoBody(position, 72), 0)).toBe(true);
     for (const [layout, slots] of Object.entries(layoutSlots)) {
       const page: Page = { layout: layout as Page["layout"], slots };
-      for (const showNarrowPressure of [false, true]) {
-        const { widgets } = normalizeSettings({ ram: { show_narrow_pressure: showNarrowPressure } });
+      for (const [showNarrowPressure, mode] of [false, true].flatMap((on) =>
+        ["usage", "thresholds", "fixed", "system"].map((m) => [on, m] as const))) {
+        const { widgets } = normalizeSettings({ ram: { show_narrow_pressure: showNarrowPressure, mode } });
         for (const demo of [false, true]) {
           const tiles = renderTiles(window.frame(0), page, widgets, { demo });
           for (const tile of tiles) {
@@ -205,7 +206,7 @@ test("RAM pressure history fits the XPM palette at every width in DEMO and live 
             expect(palette.size).toBe(count);
             expect(rows.every((row) => [...row].every((key) => palette.has(key)))).toBe(true);
           }
-          if (output && demo) {
+          if (output && demo && mode === "usage") {
             await Bun.write(output + "/" + layout + "-" + state + "-" + (showNarrowPressure ? "on" : "off") + ".ppm",
               capture(tiles));
           }
