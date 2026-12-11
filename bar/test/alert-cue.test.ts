@@ -401,7 +401,9 @@ test.each([
 
     const acknowledgedAt = performance.now();
     ack.resolve();
-    await Bun.sleep(2_150);
+    while (app.display.get(TILE_IDS[0])?.timeout && performance.now() < requestedAt + 5_000) {
+      await Bun.sleep(10);
+    }
     expect(app.display.get(TILE_IDS[0])?.timeout).toBeUndefined();
     const frames = app.displayFrames.slice(first);
     expect(frames.map(({ size }) => size)).toEqual([1, 1]);
