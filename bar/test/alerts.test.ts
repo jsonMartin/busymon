@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { AlertEvaluator } from "../src/alerts";
 import type { AlertEvent } from "../src/alerts";
-import { MAX_IDS, MEMORY_PRESSURE_LEVEL, MEMORY_SWAP_USED, SampleWindow, pageMetricIds } from "../src/samples";
+import { MAX_IDS, MEMORY_PRESSURE_LEVEL, SampleWindow, pageMetricIds } from "../src/samples";
 import { normalizeSettings, RAM_PRESSURE_HISTORY } from "../src/settings";
 import { catalogue, snapshot, windowFor } from "./feed";
 
@@ -61,7 +61,8 @@ test("accepts only supported metrics and integer settings within range", () => {
 
 test("reserves off-page CPU at step 1 before optional series and keeps RAM pressure", () => {
   const coreIds = Array.from({ length: MAX_IDS }, (_, i) => `cpu.${i}`);
-  const cat = catalogue(1, ["cpu", "mem.used", MEMORY_PRESSURE_LEVEL, MEMORY_SWAP_USED]);
+  const ramIds = ["mem.used", "mem.pressure", MEMORY_PRESSURE_LEVEL];
+  const cat = catalogue(1, ["cpu", ...ramIds]);
   const cores = coreIds.map((id, i) => ({
     id, name: "system.cpu.utilization", unit: "1", attrs: { "cpu.logical_number": i },
   }));
@@ -73,8 +74,8 @@ test("reserves off-page CPU at step 1 before optional series and keeps RAM press
     const url = new URL(feed.url());
     const ids = url.searchParams.get("m")!.split(",");
     const reserved = step === 1 ? ["cpu"] : [];
-    expect(ids).toEqual([...reserved, "mem.used", MEMORY_PRESSURE_LEVEL, ...coreIds.slice(0, MAX_IDS - 2 - reserved.length)]);
-    expect(pageMetricIds(pages, feed.metrics, "used")).toEqual(["mem.used", MEMORY_PRESSURE_LEVEL, ...coreIds.slice(0, 46)]);
+    expect(ids).toEqual([...reserved, ...ramIds, ...coreIds.slice(0, MAX_IDS - ramIds.length - reserved.length)]);
+    expect(pageMetricIds(pages, feed.metrics, "used")).toEqual([...ramIds, ...coreIds.slice(0, MAX_IDS - ramIds.length)]);
   }
 });
 
