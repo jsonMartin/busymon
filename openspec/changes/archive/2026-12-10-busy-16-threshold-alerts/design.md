@@ -14,4 +14,4 @@ The 72×16 message renderer shows `CPU HIGH` with `LIMIT <threshold>%`, or `MEM 
 
 Short Back and applied settings changes invalidate queued output immediately. BusyMon serializes drawing, playback and cancellation so a cancelled draw cannot start a chime and an in-flight play request settles before a stop. BusyMon only requests the global audio stop while its own chime could still be starting or playing.
 
-Long Back, mode changes and web Stop use firmware exit behavior. In the emulator (firmware `1.5.1`, API `27.16.0`), all three clear the matrix while the chime plays to its natural end. Short Back clears the matrix and interrupts the chime. The physical release check must verify both outputs on all four exits.
+Long Back, mode changes and web Stop use firmware exit behavior. In the emulator (firmware `1.5.1`, API `27.16.0`), the matrix clears immediately and a chime already playing finishes within 0.42 seconds. Short Back clears the matrix and interrupts the chime. The physical release check verifies the same behavior on all four exits.

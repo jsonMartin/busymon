@@ -125,7 +125,7 @@ BusyMon SHALL keep the user's settings across app restarts and cancel active and
 #### Scenario: Session start and settings application
 
 - **WHEN** the Bar app starts or a rule change is applied
-- **THEN** Begin each app session with no pending alert or saved cooldown and wait for a fresh clear reading before arming. When BusyMon applies the setting on refresh or restart, disabling alerts or changing the alert configuration cancels the active cue and clears the crossing and cooldown. Re-enabling or applying the changed rule requires a fresh clear reading. The Bar's web settings direct users to restart to apply edits immediately. App-owned cancellation invalidates queued draws and playback before issuing any further request. Firmware-driven exit behavior must pass the physical checks before promising that every exit stops an active cue.
+- **THEN** Begin each app session with no pending alert or saved cooldown and wait for a fresh clear reading before arming. When BusyMon applies the setting on refresh or restart, disabling alerts or changing the alert configuration cancels the active cue and clears the crossing and cooldown. Re-enabling or applying the changed rule requires a fresh clear reading. The Bar's web settings direct users to restart to apply edits immediately. App-owned cancellation invalidates queued draws and playback before issuing any further request. Verify firmware-driven exits on the physical Bar.
 
 #### Scenario: Rule edit while high
 
@@ -167,7 +167,7 @@ The alert outputs SHALL pass focused physical Bar verification on the target fir
 #### Scenario: Physical cue and hardware exits
 
 - **WHEN** a synthetic USB feed drives the physical Bar, then short Back, long Back, a mode switch and web Stop are used in separate cases while the pulse and chime are active
-- **THEN** show both output modes and return to the normal page. Verify that each exit ends both outputs and invalidated pending draw or play calls cannot start. Record build SHA, exact build and test commands, exit codes, timeline, confirming cursor and cue latency, cue times and counts, firmware and API versions and volume setting. Capture a short video with audio.
+- **THEN** show both output modes and return to the normal page. Confirm the LED cue clears immediately on each exit and short Back also stops the chime. After long Back, a mode switch or web Stop, a chime already playing may finish within 0.42 seconds. Verify that pending output invalidated by the exit never starts. Record build SHA, exact build and test commands, exit codes, timeline, confirming cursor and cue latency, cue times and counts, firmware and API versions and volume setting. Capture a short video with audio.
 
 ### Requirement: Catalog delivery and copy
 

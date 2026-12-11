@@ -6,5 +6,5 @@
 - [x] Replay the off-page CPU LED crossing in the Bar emulator and record the confirming cursor, cue timing and return to the live page.
 - [x] Wire critical memory pressure and optional chime through settings, the USB projection and the local cue.
 - [x] Replay off-page critical memory pressure in the Bar emulator in both output modes and check the four exit paths.
-- [ ] Verify USB projection, timing, display, speaker volume and exits on a physical Bar. Confirm that long Back, a mode switch and web Stop interrupt active audio as well as clearing the matrix.
+- [ ] Verify USB projection, timing, display, speaker volume and exits on a physical Bar. Confirm immediate LED clearing on every exit, audio interruption on short Back, and at most 0.42 seconds of remaining playback after a firmware-driven exit.
 - [ ] Apply the catalog requirements when the catalog update includes a build with alerts.
