@@ -329,30 +329,39 @@ pub(super) fn inspect(
             .collect::<Vec<_>>()
     });
     let name = "Companion process";
-    if !processes.is_empty() {
-        let pids: Vec<_> = processes.iter().map(|p| p.pid.to_string()).collect();
-        report.add(
+    match (processes.as_slice(), incomplete) {
+        ([_, _, ..], _) => {
+            let pids: Vec<_> = processes
+                .iter()
+                .map(|process| process.pid.to_string())
+                .collect();
+            report.add(
+                name,
+                Verdict::Fail,
+                format!("Multiple matching service PIDs: {}", pids.join(", ")),
+                "Stop the extra companion services and rerun doctor.",
+            );
+        }
+        ([process], None) => report.add(
             name,
             Verdict::Pass,
-            format!("Matching service PID(s): {}", pids.join(", ")),
+            format!("Matching service PID(s): {}", process.pid),
             "",
-        );
-    } else if incomplete.is_none() && matches!(candidates.as_deref(), Some([])) {
-        report.add(
+        ),
+        ([], None) if matches!(candidates.as_deref(), Some([])) => report.add(
             name,
             Verdict::Fail,
             "No same-user companion service is running",
             MANUAL,
-        );
-    } else {
-        report.add(
+        ),
+        (_, incomplete) => report.add(
             name,
             Verdict::Unknown,
             incomplete.unwrap_or_else(|| {
                 "Could not identify the companion from the USB listener query".into()
             }),
             "Check whether the installed companion is running in Activity Monitor.",
-        );
+        ),
     }
 
     let name = "USB listener";

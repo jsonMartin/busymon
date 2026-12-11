@@ -527,12 +527,56 @@ fn doctor_reports_inconclusive_process_and_listener_ownership() {
         &mut Wire::default(),
         2,
         &[
-            "PASS Companion process: Matching service PID(s): 78",
+            "UNKNOWN Companion process: Could not verify the companion invocation for PID 77",
             "UNKNOWN USB listener:",
             "UNKNOWN Feed pairing:",
         ],
     );
     assert!(host.observation_times.is_empty());
+}
+
+#[test]
+fn doctor_fails_confirmed_duplicates_with_or_without_a_complete_inventory() {
+    for unreadable_executable in [None, Some(81)] {
+        let mut host = Os {
+            processes: vec![
+                (15, BIN, vec![BIN, "doctor"]),
+                (77, BIN, vec![BIN]),
+                (78, BIN, vec![BIN]),
+                (81, "/bin/sleep", vec!["/bin/sleep"]),
+            ],
+            unreadable_executable,
+            ..Os::default()
+        };
+        verify(
+            &mut host,
+            &mut Wire::default(),
+            1,
+            &[
+                "FAIL Companion process: Multiple matching service PIDs: 77, 78",
+                "Stop the extra companion services and rerun doctor.",
+                "PASS USB listener: GUI listener",
+            ],
+        );
+    }
+}
+
+#[test]
+fn doctor_cannot_confirm_a_single_service_with_an_unreadable_process() {
+    let mut host = Os {
+        unreadable_executable: Some(81),
+        ..Os::default()
+    };
+    host.processes.push((81, "/bin/sleep", vec!["/bin/sleep"]));
+    verify(
+        &mut host,
+        &mut Wire::default(),
+        2,
+        &[
+            "UNKNOWN Companion process: Could not read the executable path for same-user PID 81",
+            "PASS USB listener: GUI listener",
+        ],
+    );
 }
 
 #[test]
