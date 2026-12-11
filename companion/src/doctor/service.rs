@@ -213,18 +213,23 @@ fn pids(host: &mut impl Host, uid: u32) -> Option<Vec<u32>> {
         .collect()
 }
 
-fn processes(host: &mut impl Host, local: &Local<'_>) -> (Vec<Process>, bool) {
+fn processes(host: &mut impl Host, local: &Local<'_>) -> (Vec<Process>, Option<String>) {
     let mut processes = Vec::new();
     let Some(pids) = pids(host, local.uid) else {
-        return (processes, false);
+        return (processes, Some("Could not list same-user processes".into()));
     };
-    let mut complete = local.invoked.is_some();
+    let mut incomplete = local
+        .invoked
+        .is_none()
+        .then(|| "Could not identify the running doctor executable".into());
     for pid in pids.into_iter().filter(|&pid| pid != local.pid) {
         let path = match host.executable(pid) {
             Ok(path) => path,
             Err(error) if error.raw_os_error() == Some(libc::ESRCH) => continue,
             Err(_) => {
-                complete = false;
+                incomplete.get_or_insert_with(|| {
+                    format!("Could not read the executable path for same-user PID {pid}")
+                });
                 continue;
             }
         };
@@ -242,13 +247,21 @@ fn processes(host: &mut impl Host, local: &Local<'_>) -> (Vec<Process>, bool) {
                     processes.push(Process { pid, path })
                 }
                 [_, command] if command == "doctor" => {}
-                _ => complete = false,
+                _ => {
+                    incomplete.get_or_insert_with(|| {
+                        format!("Could not verify the companion invocation for PID {pid}")
+                    });
+                }
             },
             Err(error) if error.raw_os_error() == Some(libc::ESRCH) => {}
-            Err(_) => complete = false,
+            Err(_) => {
+                incomplete.get_or_insert_with(|| {
+                    format!("Could not read the companion arguments for PID {pid}")
+                });
+            }
         }
     }
-    (processes, complete)
+    (processes, incomplete)
 }
 
 struct Socket<'a> {
@@ -298,7 +311,7 @@ pub(super) fn inspect(
 ) -> Option<Listener> {
     let domain = format!("gui/{}", local.uid);
     let job = job(host, &domain);
-    let (processes, complete) = processes(host, local);
+    let (processes, incomplete) = processes(host, local);
     agent(report, host, local, &job, &domain, &processes);
     let selector = format!("-i4TCP:{PORT}");
     let output = host.command(
@@ -324,7 +337,7 @@ pub(super) fn inspect(
             format!("Matching service PID(s): {}", pids.join(", ")),
             "",
         );
-    } else if complete && matches!(candidates.as_deref(), Some([])) {
+    } else if incomplete.is_none() && matches!(candidates.as_deref(), Some([])) {
         report.add(
             name,
             Verdict::Fail,
@@ -335,7 +348,9 @@ pub(super) fn inspect(
         report.add(
             name,
             Verdict::Unknown,
-            "Companion process inventory is inconclusive",
+            incomplete.unwrap_or_else(|| {
+                "Could not identify the companion from the USB listener query".into()
+            }),
             "Check whether the installed companion is running in Activity Monitor.",
         );
     }
