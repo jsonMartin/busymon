@@ -5,7 +5,7 @@ import manifest from "../src/appmeta/manifest.json";
 import schema from "../src/appmeta/settings.json";
 import { tileColors } from "../src/colors";
 import { DEMO_CATALOGUE, DEMO_COLS, DEMO_RAM_TOTAL, demoBody } from "../src/demo";
-import { LATE_MS, MEMORY_PRESSURE_LEVEL, SampleWindow, pageMetricIds } from "../src/samples";
+import { LATE_MS, MEMORY_PRESSURE_LEVEL, SampleWindow, STALE_MS, pageMetricIds } from "../src/samples";
 import { LAYOUT_SLOTS, WIDGETS, normalizeSettings, rotationPages } from "../src/settings";
 import type { Layout, Page } from "../src/settings";
 import { catalogue, project, snapshot, windowFor } from "./feed";
@@ -173,7 +173,7 @@ test("poll timeouts and late failures each log once until a good sample", async 
     await advance(7_000);
     expect(errors).toEqual([timeout, unavailable]);
 
-    respondWith(() => Response.json({ ...demoBody(2), age: LATE_MS }));
+    respondWith(() => Response.json({ ...demoBody(2), age: STALE_MS }));
     await advance(8_000);
     respondWith(fail);
     await advance(9_000);
@@ -267,7 +267,7 @@ test("OK out of DEMO shows No Mac even after a stale sample, and OK starts DEMO 
 });
 
 test("a companion whose first sample is already stale still lets DEMO start at three seconds", async () => {
-  const stale = () => Response.json({ ...demoBody(1), age: 2_000 });
+  const stale = () => Response.json({ ...demoBody(1), age: STALE_MS });
   const badged = (tiles: Iterable<XpmBitmapElement>) => [...tiles].some((tile) => rgbHash(tile, 15) === BADGE_NARROW);
   await withApp("stale-cold", stale, async ({ advance, display }) => {
     await advance(2_999);

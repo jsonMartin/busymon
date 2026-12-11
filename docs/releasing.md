@@ -37,6 +37,7 @@ Use the exact release candidate on a physical Bar and an Apple Silicon test Mac.
 - [ ] Check Start, the dial, OK and Back against the catalog controls for this build. Run a full DEMO cycle with the RAM pressure history slot beside plain RAM. Confirm that the gray RAM-use shell and the colored pressure core vary independently and older columns retain their colors. Reconnect and confirm live readings resume.
 - [ ] Verify alert timers and cue timing on real firmware with a scripted USB feed. Step the Bar's wall clock forward and backward in separate runs while polling and while a cue is active. Confirm that polling continues, alerts follow the sample cursors, and the LED and chime clear on schedule. Measure cue timing with the host's elapsed clock and restore the Bar's clock after the test.
 - [ ] Replay a qualifying CPU crossing with CPU absent from every page and a critical-memory crossing. Check that the front LED cue appears once, the chime sounds once when selected at the Bar's current volume, and the normal page resumes. Verify the [exit criteria](../openspec/specs/threshold-alerts/spec.md#scenario-physical-cue-and-hardware-exits) for short Back, long Back, a mode switch and web Stop. Record the confirming cursor, cue latency, cue counts, volume and a short video with audio.
+- [ ] Run the [alert display cleanup check](../openspec/specs/threshold-alerts/spec.md#scenario-clear-after-cue-expiry) on the physical Bar. Confirm that cleanup succeeds with no BusyMon elements and preserves another client's display.
 
 ## 5. Ship
 

@@ -13,6 +13,7 @@ These are the steps in BUSY's guide, [Manage apps on BUSY Bar](https://docs.busy
 - [Widgets](#widgets)
 - [Units](#units)
 - [Colors and thresholds](#colors-and-thresholds)
+- [Threshold alerts](#threshold-alerts)
 - [Rotation](#rotation)
 - [Controls](#controls)
 - [DEMO and NO MAC](#demo-and-no-mac)
@@ -137,6 +138,17 @@ Defaults for each widget:
 A widget's levels apply only while its color mode is **Thresholds** or **Usage gradient**. Switch to one of those modes before adjusting a widget that starts in another mode.
 
 On network, SSD and temperature pages, thresholds color only the readings, so each line keeps its own color.
+
+## Threshold alerts
+
+In **Setup → Threshold alerts**, turn on **Enable alerts** and select one metric. Alerts are off by default, including after an upgrade. They work while BusyMon is open, even when the selected metric is on another page.
+
+- **CPU** uses a utilization threshold from 1% to 99%, with 90% as the default. **Critical memory pressure** uses the Mac's reported critical state. The CPU threshold applies only to CPU.
+- **Sustain** is how long the reading must stay high before a cue. It defaults to 30 seconds. BusyMon waits for a current reading on the clear side before arming.
+- **Cooldown** sets how long to wait before another crossing can start. It defaults to 60 seconds. A crossing that starts during cooldown stays silent until the reading clears and crosses again.
+- **Output** defaults to **LED only**, which shows a labeled two-second cue. **LED + chime** adds one short sound at the Bar's current volume.
+
+BusyMon refreshes these settings about every 10 seconds while open. To apply edits immediately, restart it from the Bar's web interface.
 
 ## Rotation
 
