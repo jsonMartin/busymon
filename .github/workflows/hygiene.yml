@@ -30,6 +30,9 @@ jobs:
       - name: Verify the source installer
         working-directory: .
         run: bash tools/test-install.sh
+      - name: Verify the prebuilt installer
+        working-directory: .
+        run: bash tools/test-prebuilt-install.sh
 
   bar:
     name: Bar app

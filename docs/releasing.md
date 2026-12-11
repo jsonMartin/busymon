@@ -26,6 +26,7 @@ Run every check on the PR's head commit. A later push, even a docs-only one, nee
 - [ ] In `bar/`: `bun run typecheck` and `bun test`.
 - [ ] In `companion/`: `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings`.
 - [ ] From the top folder: `bash tools/test-install.sh`.
+- [ ] From the top folder: `bash tools/test-prebuilt-install.sh`.
 - [ ] A deep review of the whole diff since the previous tag, on top of the per-PR reviews.
 
 ## 4. Pre-release device test
