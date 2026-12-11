@@ -16,6 +16,8 @@ The 72×16 message renderer shows `CPU HIGH` with `LIMIT <threshold>%`, or `MEM 
 
 On emulator firmware `1.5.1`, the SDK's abort threw at the configured three-second timeout and the draw kept waiting. An acknowledgement held for 4.1 seconds let the cue expire before the widget returned and exposed Loading for about 1.1 seconds on a single-tile page. Short Back waits for a pending display draw before clearing the display and unbinding input, so a draw that never settles can block that cleanup.
 
+A slow replacement draw can also expose Loading. If the cue appears immediately, a 2,500 ms acknowledgement, a 2,000 ms hold and 750 ms to show the replacement can leave a 250 ms gap after the five-second timeout.
+
 Short Back and applied settings changes invalidate queued output immediately. BusyMon serializes display writes and starts audio independently after the cue draw. It only requests the global audio stop while its own chime could still be starting or playing, including while playback acknowledgement is pending.
 
 Long Back, mode changes and web Stop use firmware exit behavior. In the emulator (firmware `1.5.1`, API `27.16.0`), the matrix clears immediately and a chime already playing finishes within 0.42 seconds. Short Back clears the matrix and interrupts the chime. The physical release check verifies the same behavior on all four exits.
