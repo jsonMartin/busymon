@@ -4,7 +4,9 @@
 
 Evaluate one USB rule from validated live step-1 samples. Alert freshness uses the age measured by the Mac as it prepares the reply. The rule counts one-second cursor intervals within an epoch. Widget freshness and NO MAC keep their existing timing.
 
-Emit the event before starting the matrix and optional audio cue. Start cooldown from the confirming cursor when the app starts the cue. Cursor advancement counts through gaps within the epoch. If cooldown is still active when the epoch changes, count a full cooldown from the first sample of the new epoch and require a fresh current clear to rearm.
+Emit the event before starting the matrix and optional audio cue. Once the cue draw is sent, a feed interruption or epoch change no longer prevents its timer and optional chime from starting after acknowledgement. Short Back and alert settings changes can still cancel it.
+
+An acknowledged cue starts cooldown from the confirming cursor if the evaluator is still in that epoch and the cooldown has time left. An acknowledgement after the evaluator accepts a new epoch leaves that epoch's pending event and cooldown alone. For an already active cooldown, cursor advancement counts through gaps within an epoch. If cooldown is still active when the epoch changes, count a full cooldown from the first sample of the new epoch and require a fresh current clear to rearm.
 
 ## Firmware boundary
 

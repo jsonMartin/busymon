@@ -26,6 +26,7 @@ export class AlertEvaluator {
   private armed = false;
   private firstHigh: number | undefined;
   private pending: AlertEvent | undefined;
+  private inFlight: AlertEvent | undefined;
   private cooldown: { epoch: number; until: number } | undefined;
 
   private rule: AlertSettings;
@@ -42,6 +43,7 @@ export class AlertEvaluator {
     }
     this.rule = rule;
     this.interrupt();
+    this.inFlight = undefined;
     this.cooldown = undefined;
     return true;
   }
@@ -60,9 +62,13 @@ export class AlertEvaluator {
     return this.pending;
   }
 
+  setCueInFlight(event: AlertEvent | undefined): void {
+    this.inFlight = event;
+  }
+
   cueStarted(event: AlertEvent): boolean {
-    if (this.pending !== event) return false;
-    this.pending = undefined;
+    if (this.pending !== event && this.inFlight !== event) return false;
+    if (this.pending === event) this.pending = undefined;
     const until = event.last + this.rule.cooldown;
     if (this.seen?.epoch === event.epoch && this.seen.last < until) {
       this.cooldown = { epoch: event.epoch, until };
@@ -103,7 +109,8 @@ export class AlertEvaluator {
     }
     if (!this.armed) return;
     if (this.firstHigh === undefined) {
-      if (this.pending || this.cooldown) {
+      // A draw that is still pending reserves its epoch across a poll interruption.
+      if (this.pending || this.inFlight?.epoch === epoch || this.cooldown) {
         this.disarm();
         return;
       }

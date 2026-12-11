@@ -164,6 +164,44 @@ test("a queued cue cannot carry an already expired cooldown into a new epoch", (
   expect(at(3, 0.98, [], 0, 2)?.last).toBe(3);
 });
 
+test("a dispatched cue reserves its epoch through a feed interruption and commits cooldown on acknowledgement", () => {
+  const { at, evaluator } = fixture({ ...cpuRule, sustain: 1 });
+  at(1, 0.8);
+  at(2, 0.98);
+  const cue = at(3, 0.98)!;
+  evaluator.setCueInFlight(cue);
+  evaluator.interrupt();
+  at(4, 0.8);
+  expect(at(5, 0.98)).toBeUndefined();
+  expect(at(6, 0.98)).toBeUndefined();
+  expect(evaluator.cueStarted(cue)).toBe(true);
+  evaluator.setCueInFlight(undefined);
+
+  at(7, 0.8);
+  expect(at(8, 0.98)).toBeUndefined();
+  expect(at(9, 0.98)).toBeUndefined();
+  at(10, 0.8);
+  expect(at(11, 0.98)).toBeUndefined();
+  expect(at(12, 0.98)?.last).toBe(12);
+});
+
+test("acknowledging an old-epoch cue preserves the new epoch's pending cue", () => {
+  const { at, evaluator, feed, ids } = fixture({ ...cpuRule, sustain: 1 });
+  at(1, 0.8);
+  at(2, 0.98);
+  const cue = at(3, 0.98)!;
+  evaluator.setCueInFlight(cue);
+
+  feed.acceptCatalogue(catalogue(2, ids));
+  at(1, 0.8, [], 0, 2);
+  expect(at(2, 0.98, [], 0, 2)).toBeUndefined();
+  const next = at(3, 0.98, [], 0, 2)!;
+  expect(next.last).toBe(3);
+  expect(evaluator.cueStarted(cue)).toBe(true);
+  evaluator.setCueInFlight(undefined);
+  expect(evaluator.pendingCue).toBe(next);
+});
+
 test("only the same reply's valid intervening high bridges one missed poll", () => {
   for (const [rows, expected] of [[[[6, 0.95]], 8], [[], undefined], [[[6, 0.9]], undefined]] as const) {
     const { at } = fixture();

@@ -172,10 +172,16 @@ function main(): void {
     const badge = demo ? tiles[tiles.length - 1] : undefined;
     if (badge && !elements.includes(badge)) elements.push(badge);
     const oldCount = displayed?.tiles.length ?? 0;
-    await device.DisplayDraw({ application_name, priority: 50, elements });
-    if (event && !stopped && revision === alertRevision && alerts?.cueStarted(event)) {
-      startCue();
-      if (rule.output === "chime") void playChime().catch(report);
+    if (event) alerts?.setCueInFlight(event);
+    try {
+      await device.DisplayDraw({ application_name, priority: 50, elements });
+      if (event && !stopped && revision === alertRevision) {
+        alerts?.cueStarted(event);
+        startCue();
+        if (rule.output === "chime") void playChime().catch(report);
+      }
+    } finally {
+      if (event) alerts?.setCueInFlight(undefined);
     }
     if (!stopped && oldCount > tiles.length) {
       await device.DisplayClear({ application_name, element_ids: TILE_IDS.slice(tiles.length, oldCount) });
