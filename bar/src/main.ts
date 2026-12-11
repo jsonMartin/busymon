@@ -17,6 +17,8 @@ const WELCOME_MS = 3_000;
 const TOAST_MS = 1_500;
 const ALERT_CUE_SECONDS = 2;
 const ALERT_CUE_MS = ALERT_CUE_SECONDS * 1_000;
+// Allow 2 s of cue time after acknowledgement plus the SDK's configured 3 s timeout for earlier pixels.
+const ALERT_BACKSTOP_SECONDS = 3 + ALERT_CUE_SECONDS;
 const ALERT_CHIME = "sounds/threshold-chime.snd";
 // The 420 ms asset can start after the speaker's 100 ms amplifier warmup.
 const CHIME_WINDOW_MS = 520;
@@ -143,10 +145,9 @@ function main(): void {
     const revision = alertRevision;
     const rule = settings.alerts;
     const event = demo ? undefined : alerts?.pendingCue;
-    // Give the app's redraw time to replace the cue before the firmware can display Loading.
     const pulse = event
       ? { ...renderMessage(event.metric === "cpu" ? ["CPU HIGH", `LIMIT ${rule.threshold}%`]
-        : ["MEM PRESSURE", "CRITICAL"]), timeout: ALERT_CUE_SECONDS + 1 }
+        : ["MEM PRESSURE", "CRITICAL"]), timeout: ALERT_BACKSTOP_SECONDS }
       : undefined;
     const page = pages[pageIndex];
     const offlineFor = now - noMacAt();
@@ -171,17 +172,10 @@ function main(): void {
     const badge = demo ? tiles[tiles.length - 1] : undefined;
     if (badge && !elements.includes(badge)) elements.push(badge);
     const oldCount = displayed?.tiles.length ?? 0;
-    // Firmware can show the cue before it answers. Start the timer at dispatch while
-    // keeping the replacement draw queued behind the in-flight write.
-    if (pulse) startCue();
-    try {
-      await device.DisplayDraw({ application_name, priority: 50, elements });
-    } catch (error) {
-      if (pulse) clearCue();
-      throw error;
-    }
-    if (event && !stopped && revision === alertRevision && alerts?.cueStarted(event) && rule.output === "chime") {
-      void playChime().catch(report);
+    await device.DisplayDraw({ application_name, priority: 50, elements });
+    if (event && !stopped && revision === alertRevision && alerts?.cueStarted(event)) {
+      startCue();
+      if (rule.output === "chime") void playChime().catch(report);
     }
     if (!stopped && oldCount > tiles.length) {
       await device.DisplayClear({ application_name, element_ids: TILE_IDS.slice(tiles.length, oldCount) });
