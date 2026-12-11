@@ -3,7 +3,6 @@ target/
 dist/
 plans/
 evidence/
-contest-submission/
 .claude/
 .DS_Store
 *.bgr

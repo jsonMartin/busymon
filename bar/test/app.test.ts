@@ -117,7 +117,7 @@ async function withApp(
     throw new Error(`Unexpected request ${request.method} ${request.url}`);
   });
   try {
-    await import(`../src/main?contest-${name}`);
+    await import(`../src/main?app-${name}`);
     await Bun.sleep(0);
     await testApp({
       advance: async (time) => {
