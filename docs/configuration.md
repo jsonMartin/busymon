@@ -64,6 +64,7 @@ Any widget can go in any slot. A slot can also be **Empty**.
 | GPU | GPU utilization |
 | RAM | Memory used, as Activity Monitor reports it, or memory pressure. Choose with the widget's **Reading** setting. |
 | Memory pressure | The system's memory pressure reading |
+| RAM pressure history | Memory used and memory pressure in one graph: gray for memory used, with pressure filled in from the bottom in the color of the system's pressure level. Full width shows both readings. Narrower tiles show memory used, plus the pressure reading in the lower-right corner when RAM's **Show pressure % on narrow tiles** setting is on (off by default). |
 | Power | System power in watts, or chip power when system power is unavailable |
 | Power split | CPU, GPU and Neural Engine power, plus total system power (**P**). **P** replaces the DRAM column (**D**) from 1.0.0. |
 | SSD | Read and write rates |

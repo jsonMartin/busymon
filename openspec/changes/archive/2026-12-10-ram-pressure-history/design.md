@@ -2,7 +2,7 @@
 
 Use the regular ten-row graph area for two passes. Draw RAM usage first, then pressure in fixed green, amber or red according to each sample's macOS pressure level. Keep only the current RAM text ink from the regular RAM palette so the combined tile fits the 32-color XPM limit.
 
-Use the plain RAM header for narrow layouts. Derive the lower-right reading's units from the displayed RAM header. Keep the existing first-tile DEMO badge in the four-column header. Use the same header placement when the corner reading is enabled on the first tile of a three-column page.
+Use the plain RAM header for narrow layouts. Derive the lower-right reading's units from the displayed RAM header. Move the first-tile DEMO badge into the header on four-column pages. Use the same header placement when the corner reading is enabled on the first tile of a three-column page.
 
 The narrow-tile toggle is additive and defaults to off. Existing settings remain readable at version 1.
 
