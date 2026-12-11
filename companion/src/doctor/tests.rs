@@ -19,6 +19,7 @@ struct Os {
     target_missing: bool,
     disabled: bool,
     processes: Vec<(u32, &'static str, Vec<&'static str>)>,
+    unreadable_executable: Option<u32>,
     listener: Option<(u32, u32)>,
     listener_host: &'static str,
     ipv6_wildcard: bool,
@@ -39,6 +40,7 @@ impl Default for Os {
             target_missing: false,
             disabled: false,
             processes: vec![(15, BIN, vec![BIN, "doctor"]), (77, BIN, vec![BIN])],
+            unreadable_executable: None,
             listener: Some((77, 501)),
             listener_host: "10.0.4.21",
             ipv6_wildcard: false,
@@ -198,6 +200,9 @@ impl Host for Os {
     }
 
     fn executable(&mut self, pid: u32) -> io::Result<String> {
+        if self.unreadable_executable == Some(pid) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         self.processes
             .iter()
             .find(|(n, ..)| *n == pid)
@@ -528,6 +533,28 @@ fn doctor_reports_inconclusive_process_and_listener_ownership() {
         ],
     );
     assert!(host.observation_times.is_empty());
+}
+
+#[test]
+fn doctor_names_the_unreadable_process_that_makes_inventory_inconclusive() {
+    let mut host = Os {
+        gui: "absent",
+        plist: false,
+        processes: vec![
+            (15, BIN, vec![BIN, "doctor"]),
+            (81, "/bin/sleep", vec!["/bin/sleep"]),
+        ],
+        unreadable_executable: Some(81),
+        listener: None,
+        ..Os::default()
+    };
+    let report = verify(
+        &mut host,
+        &mut Wire::default(),
+        1,
+        &["UNKNOWN Companion process: Could not read the executable path for same-user PID 81"],
+    );
+    assert!(!report.contains("Start the installed busymon-companion from Terminal."));
 }
 
 #[test]
