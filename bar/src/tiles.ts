@@ -306,11 +306,15 @@ function paintSingle(
   const valueText = fitValue(reading, right - left - textWidth(name) - 1);
   paintText(bitmap, left, name, LABEL);
   const color = current === null ? undefined : colors.first(current);
+  // With no pressure reading on the tile, the RAM number carries the pressure level's color instead of its own.
+  const levelIndex = PRESSURE_LEVELS.indexOf(pressureLevel ?? 0);
+  const pressureInk = pressureHistory && layout !== "full" && settings.showNarrowPressure !== true && levelIndex >= 0;
+  const ink = current === null ? MISSING : pressureInk ? PRESSURE_CORE[levelIndex].ink : color!.ink;
   const valueX = pressureHistory && layout === "full" ? textWidth(name) + 4 : right - textWidth(valueText);
-  paintText(bitmap, valueX, valueText, color?.ink ?? MISSING);
+  paintText(bitmap, valueX, valueText, ink);
   if (pressureHistory) {
     // The RAM gradient and the graph colors together would exceed the 32-color XPM limit.
-    if (color) bitmap.colors.push(palette.find((line) => line[0] === color.ink)!);
+    if (color && !pressureInk) bitmap.colors.push(palette.find((line) => line[0] === color.ink)!);
     paintRamPressureHistory(bitmap, frame, column, levelColumn, settings.showNarrowPressure === true, valueText.endsWith("%"));
   } else if (!grid) {
     paintGraph(bitmap, frame, column, widget, max, 15, -1, 10, colors.first);
@@ -325,7 +329,7 @@ function paintSingle(
 const RAM_SHELL = { ink: LABEL, fill: "q" };
 const PRESSURE_CORE = [{ ink: "1", fill: "7" }, { ink: "2", fill: "8" }, { ink: "3", fill: "9" }];
 const RAM_HISTORY_COLORS = [
-  "q c #2A2A2C", "1 c #3DDC84", "2 c #FFB000", "3 c #FF3B30",
+  "q c #4A4A4E", "1 c #3DDC84", "2 c #FFB000", "3 c #FF3B30",
   "7 c #1E6E42", "8 c #7F5800", "9 c #7F1D18",
 ];
 

@@ -105,30 +105,36 @@ test("RAM use and pressure have independent heights, with each core following it
   const [tile] = renderTiles(samples, { layout: "three", slots: [RAM_PRESSURE_HISTORY] });
   const rows = rgbRows(tile);
   expect(rows[8].slice(-6)).toEqual(["#96969E", "#96969E", "#96969E", "#96969E", "#000000", "#000000"]);
-  expect(rows[9].slice(-6)).toEqual(["#2A2A2C", "#2A2A2C", "#2A2A2C", "#2A2A2C", "#FFB000", "#000000"]);
+  expect(rows[9].slice(-6)).toEqual(["#4A4A4E", "#4A4A4E", "#4A4A4E", "#4A4A4E", "#FFB000", "#000000"]);
   expect(rows[13].slice(-6)).toEqual(["#3DDC84", "#FFB000", "#FF3B30", "#96969E", "#7F5800", "#000000"]);
-  expect(rows[14].slice(-6)).toEqual(["#1E6E42", "#7F5800", "#7F1D18", "#2A2A2C", "#7F5800", "#000000"]);
+  expect(rows[14].slice(-6)).toEqual(["#1E6E42", "#7F5800", "#7F1D18", "#4A4A4E", "#7F5800", "#000000"]);
 });
 
-test("the RAM header uses the plain RAM label and configured ink", () => {
+test("the RAM number takes the configured ink when pressure is on the tile, else the pressure level's", () => {
   const samples = frame([2]);
   for (const ram of [
     { mode: "thresholds", low: "#00FF00", mid: "#13579B", high: "#FF0000", t1: 40, t2: 90 },
     { mode: "fixed", fixed: "#FF41BC" },
     { mode: "system", mid: "#BBCCDD" },
   ]) {
-    const { widgets } = normalizeSettings({ ram });
-    for (const layout of ["full", "split", "three", "four"] as const) {
-      const [history] = renderTiles(samples, { layout, slots: [RAM_PRESSURE_HISTORY] }, widgets);
-      const [plain] = renderTiles(samples, { layout, slots: ["ram"] }, widgets);
-      const header = rgbRows(history).slice(0, 5);
-      const plainHeader = rgbRows(plain).slice(0, 5);
-      if (layout === "full") {
-        expect(header.map((row) => row.slice(0, 11))).toEqual(plainHeader.map((row) => row.slice(0, 11)));
-        expect(header.map((row) => row.slice(15, 26))).toEqual(plainHeader.map((row) => row.slice(-11)));
-        expect(header.flat()).toContain("#FFB000");
-      } else {
-        expect(header).toEqual(plainHeader);
+    for (const corner of [false, true]) {
+      const { widgets } = normalizeSettings({ ram: { ...ram, show_narrow_pressure: corner } });
+      for (const layout of ["full", "split", "three", "four"] as const) {
+        const [history] = renderTiles(samples, { layout, slots: [RAM_PRESSURE_HISTORY] }, widgets);
+        const [plain] = renderTiles(samples, { layout, slots: ["ram"] }, widgets);
+        const header = rgbRows(history).slice(0, 5);
+        const plainHeader = rgbRows(plain).slice(0, 5);
+        if (layout === "full") {
+          expect(header.map((row) => row.slice(0, 11))).toEqual(plainHeader.map((row) => row.slice(0, 11)));
+          expect(header.map((row) => row.slice(15, 26))).toEqual(plainHeader.map((row) => row.slice(-11)));
+          expect(header.flat()).toContain("#FFB000");
+        } else if (corner) {
+          expect(header).toEqual(plainHeader);
+        } else {
+          // Same label and digits as plain RAM, with the number recolored to the warning level's amber.
+          expect(header).toEqual(plainHeader.map((row) => row.map((color) =>
+            color === "#000000" || color === "#96969E" ? color : "#FFB000")));
+        }
       }
     }
   }
@@ -157,7 +163,7 @@ test("the optional corner reading starts at row 11 and matches the RAM header's 
     const digits = ["###.###", "..#...#", ".#..###", ".#..#..", ".#..###"];
     const corner = digits.map((row, i) => hasUnit ? row + "." + percent[i] : row);
     const boxWidth = corner[0].length + 1;
-    expect(enabled.slice(0, 10)).toEqual(disabled.slice(0, 10));
+    expect(enabled.slice(5, 10)).toEqual(disabled.slice(5, 10));
     expect(enabled[10].slice(-boxWidth)).toEqual(Array(boxWidth).fill("#000000"));
     expect(enabled.slice(11).map((row) => row.slice(-boxWidth))).toEqual(corner.map((row) =>
       [..."." + row].map((pixel) => pixel === "#" ? "#FFB000" : "#000000")));
