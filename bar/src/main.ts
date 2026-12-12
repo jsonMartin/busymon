@@ -5,7 +5,7 @@ import { DEMO_CATALOGUE, DEMO_COLS, demoBody } from "./demo";
 import { type AlertSample, CATALOGUE, HISTORY_SIZE, LATE_MS, POLL_MS, SampleWindow } from "./samples";
 import { normalizeSettings, RAM_PRESSURE_HISTORY, rotationPages, SETTINGS_REFRESH_MS, SETTINGS_VERSION } from "./settings";
 import type { ConfiguredPage, Layout, Settings } from "./settings";
-import { renderMessage, renderTiles, TILE_IDS } from "./tiles";
+import { DEMO_OVERLAY, renderMessage, renderTiles, TILE_IDS } from "./tiles";
 
 const application_name = manifest.id;
 const NO_MAC_FRAMES = [["NO MAC", "RUN COMPANION"], ["NO MAC", "OK > DEMO"]] as const;
@@ -67,6 +67,8 @@ function main(): void {
   const samples = new SampleWindow();
   let demo: SampleWindow | undefined;
   let demoPosition = 0;
+  let demoStartedAt = 0;
+  let fadeTimer: ReturnType<typeof setTimeout> | undefined;
   // JerryScript has no monotonic clock. A backward wall-clock step pauses this clock instead of reviving
   // stale readings or postponing NO MAC; a forward step counts as elapsed time until the next sample.
   let wallAt = Date.now();
@@ -111,7 +113,7 @@ function main(): void {
   let toastAt: number | undefined;
   let nextSettingsReadAt = 0;
   let settingsPending = false;
-  let displayed: { layout: Layout | "message" | "rotate-on" | "rotate-off" | "alert"; tiles: string[] } | undefined;
+  let displayed: { layout: Layout | "message" | "rotate-on" | "rotate-off" | "alert"; tiles: string[]; overlay: boolean } | undefined;
   let displayUncertain = false;
   let stopped = false;
   let pollStarted: number | undefined;
@@ -141,8 +143,31 @@ function main(): void {
     return freshAt === undefined ? startedAt + 3_000 : freshAt + 15_000;
   }
 
-  async function paint(now: number): Promise<void> {
+  function cancelFade(): void {
+    if (fadeTimer === undefined) return;
+    clearTimeout(fadeTimer);
+    fadeTimer = undefined;
+  }
+
+  function overlayFrame() {
+    const phase = (clock() - demoStartedAt) % 10_000;
+    const fade = Math.max(0, Math.min(1, (phase - 5_000) / 1_000, (10_000 - phase) / 1_000));
+    const delay = phase < 5_000 ? 5_000 - phase : phase >= 6_000 && phase < 9_000 ? 9_000 - phase : 100;
+    fadeTimer = setTimeout(() => {
+      fadeTimer = undefined;
+      redraw(frameAt, true);
+    }, delay);
+    return { ...DEMO_OVERLAY, opacity: Math.round(80 - 60 * fade) };
+  }
+
+  async function paint(now: number, fadeOnly: boolean): Promise<void> {
     if (stopped || !settings || cue) return;
+    cancelFade();
+    // Fade only the small overlay between polls, through the same draw queue as page changes.
+    if (fadeOnly && demo && displayed?.overlay && !displayUncertain && toastAt === undefined) {
+      await device.DisplayDraw({ application_name, priority: 50, elements: [overlayFrame()] });
+      return;
+    }
     if (displayUncertain) {
       // A selective clear fails if any of its IDs are absent after a failed draw.
       await clearOwnedDisplay();
@@ -176,12 +201,13 @@ function main(): void {
       : renderTiles((demo ?? samples).frame(now), page, settings.widgets, {
         demo: demo !== undefined, alternateRamPressure, showPercent: settings.showPercent,
       });
-    const replaceLayout = pulse !== undefined || previous !== layout;
+    const overlay = demo !== undefined && toastAt === undefined && layout !== "message";
+    const replaceLayout = pulse !== undefined || previous !== layout || displayed?.overlay !== overlay;
     const elements = tiles.filter(({ data }, index) => replaceLayout || displayed?.tiles[index] !== data);
+    if (overlay) elements.push(overlayFrame());
     if (!elements.length) return;
-    const badge = demo ? tiles[tiles.length - 1] : undefined;
-    if (badge && !elements.includes(badge)) elements.push(badge);
     const oldCount = displayed?.tiles.length ?? 0;
+    const clearOverlay = displayed?.overlay && !overlay;
     if (event) alerts?.setCueInFlight(event);
     try {
       await device.DisplayDraw({ application_name, priority: 50, elements });
@@ -195,9 +221,11 @@ function main(): void {
     } finally {
       if (event) alerts?.setCueInFlight(undefined);
     }
-    displayed = { layout, tiles: tiles.map(({ data }) => data) };
-    if (!stopped && oldCount > tiles.length) {
-      await device.DisplayClear({ application_name, element_ids: TILE_IDS.slice(tiles.length, oldCount) });
+    displayed = { layout, tiles: tiles.map(({ data }) => data), overlay };
+    if (!stopped && (oldCount > tiles.length || clearOverlay)) {
+      const ids: string[] = TILE_IDS.slice(tiles.length, oldCount);
+      if (clearOverlay) ids.push(DEMO_OVERLAY.id);
+      await device.DisplayClear({ application_name, element_ids: ids });
     }
   }
 
@@ -259,7 +287,7 @@ function main(): void {
     if (retireChime()) return device.AudioStop().then(() => {}, report);
   }
 
-  function redraw(now = frameAt): void {
+  function redraw(now = frameAt, fadeOnly = false): void {
     if (stopped) return;
     frameAt = now;
     if (!settings) return;
@@ -267,7 +295,7 @@ function main(): void {
       drawPending = true;
       return;
     }
-    draw = paint(now)
+    draw = paint(now, fadeOnly)
       .catch((error: unknown) => {
         displayUncertain = true;
         report(error);
@@ -433,6 +461,7 @@ function main(): void {
       stopped = true;
       const stopAudio = cancelAlert();
       clearInterval(timer);
+      cancelFade();
       void close(stopAudio).catch(report);
     } else if (event.key === "ok" && event.action === "short") {
       const now = clock();
@@ -527,6 +556,7 @@ function main(): void {
     demo.acceptCatalogue(DEMO_CATALOGUE);
     demo.configure(DEMO_COLS);
     demoPosition = HISTORY_SIZE;
+    demoStartedAt = now;
     // One row, not a full window: building 72 rows took about 5 s on the Bar. The graphs fill in as DEMO runs.
     demo.accept(demoBody(demoPosition, 1), now);
   }

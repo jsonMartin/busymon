@@ -16,19 +16,19 @@ type Input = { key: string; action: string };
 type Companion = () => Response | Promise<Response>;
 const NO_MAC_A = "1d97b340ac79584f1f27dbeaf92d97c990ba7629ed5edefa8ab3b1e90d63961f";
 const NO_MAC_B = "b0ba8eb01e5193fe6b5154579429f4768f59329f220cad50e90305ed7f94e7c7";
-const BADGE_NARROW = "b80d4754314d00e65c29621328ef76d8251c8d6b449f12e947749ec9ef8c735e";
-const BADGE_WIDE = "611d9f4cc5830c6a78b41163adec13162eb9dae2cb5aad65659fb6976203fead";
+function hasDemo(tiles: Iterable<XpmBitmapElement>): boolean {
+  return [...tiles].some((tile) => tile.id === "demo");
+}
 
-function rgbHash(tile: XpmBitmapElement, badgeWidth?: number): string {
+function rgbHash(tile: XpmBitmapElement): string {
   const [, geometry, ...lines] = tile.data.split("\n");
   const [width, height, colors] = geometry.split(" ").map(Number);
   const palette = new Map(lines.slice(0, colors).map((line) => [line[0], line.slice(5)]));
   const rows = lines.slice(colors);
   expect(rows).toHaveLength(height);
-  const rgb = (badgeWidth ? rows.slice(-7) : rows).map((row) => {
+  const rgb = rows.map((row) => {
     expect(row).toHaveLength(width);
-    const pixels = badgeWidth ? row.slice(0, badgeWidth) : row;
-    return Array.from(pixels, (pixel) => palette.get(pixel)!).join("");
+    return Array.from(row, (pixel) => palette.get(pixel)!).join("");
   }).join("");
   return Bun.CryptoHasher.hash("sha256", Buffer.from(rgb, "hex"), "hex");
 }
@@ -213,10 +213,10 @@ test("a refused companion starts DEMO at three seconds, and OK out of it shows t
     await advance(2_999);
     expect([...display.keys()]).toEqual([...TILE_IDS]);
     await advance(3_000);
-    expect(rgbHash(display.get(TILE_IDS[0])!, 15)).toBe(BADGE_NARROW);
+    expect(display.has("demo")).toBe(true);
     await send({ key: "ok", action: "short" });
     expect([...display.keys()]).toEqual([TILE_IDS[0]]);
-    expect(clears).toEqual([TILE_IDS.slice(1)]);
+    expect(clears).toEqual([[...TILE_IDS.slice(1), "demo"]]);
     expect(rgbHash(display.get(TILE_IDS[0])!)).toBe(NO_MAC_A);
     await advance(5_999);
     expect(rgbHash(display.get(TILE_IDS[0])!)).toBe(NO_MAC_A);
@@ -241,7 +241,7 @@ test("the first launch welcomes the user for three seconds, then DEMO starts; la
     await advance(2_999);
     expect(rgbHash(display.get(TILE_IDS[0])!)).toBe(welcome);
     await advance(3_000);
-    expect(rgbHash(display.get(TILE_IDS[0])!, 15)).toBe(BADGE_NARROW);
+    expect(display.has("demo")).toBe(true);
   }, {}, undefined, storage);
   expect(storage.getItem("welcomed")).toBe("1");
   await withApp("welcome-again", refused, async ({ advance, display }) => {
@@ -254,7 +254,7 @@ test("OK out of DEMO shows No Mac even after a stale sample, and OK starts DEMO 
   const ok = { key: "ok", action: "short" };
   await withApp("stale-decline", refused, async ({ advance, send, respondWith, display }) => {
     await advance(3_000);
-    expect(rgbHash(display.get(TILE_IDS[0])!, 15)).toBe(BADGE_NARROW);
+    expect(display.has("demo")).toBe(true);
     // A sample taken five seconds ago is not current: DEMO stays, and the usual No Mac deadline moves to 14 seconds.
     respondWith(() => Response.json({ ...demoBody(1), age: 5_000 }));
     await advance(4_000);
@@ -262,7 +262,7 @@ test("OK out of DEMO shows No Mac even after a stale sample, and OK starts DEMO 
     expect([...display.keys()]).toEqual([TILE_IDS[0]]);
     expect(rgbHash(display.get(TILE_IDS[0])!)).toBe(NO_MAC_A);
     await send(ok);
-    expect(rgbHash(display.get(TILE_IDS[0])!, 15)).toBe(BADGE_NARROW);
+    expect(display.has("demo")).toBe(true);
   }, {}, (epoch) => ({ ...DEMO_CATALOGUE, epoch }));
 });
 
@@ -273,19 +273,18 @@ test.each([[1_499, false], [1_500, true], [2_000, true]] as const)(
     await withApp(`first-age-${age}`, first, async ({ advance, display, respondWith }) => {
       respondWith(refused);
       await advance(3_000);
-      expect(rgbHash(display.get(TILE_IDS[0])!, 15) === BADGE_NARROW).toBe(expectDemo);
+      expect(display.has("demo")).toBe(expectDemo);
     }, {}, (epoch) => ({ ...DEMO_CATALOGUE, epoch }));
   },
 );
 
 test("a companion whose first sample is already stale still lets DEMO start at three seconds", async () => {
   const stale = () => Response.json({ ...demoBody(1), age: STALE_MS });
-  const badged = (tiles: Iterable<XpmBitmapElement>) => [...tiles].some((tile) => rgbHash(tile, 15) === BADGE_NARROW);
   await withApp("stale-cold", stale, async ({ advance, display }) => {
     await advance(2_999);
-    expect(badged(display.values())).toBe(false);
+    expect(hasDemo(display.values())).toBe(false);
     await advance(3_000);
-    expect(badged(display.values())).toBe(true);
+    expect(hasDemo(display.values())).toBe(true);
   }, {}, (epoch) => ({ ...DEMO_CATALOGUE, epoch }));
 });
 
@@ -295,7 +294,6 @@ test("OK pressed as the welcome ends, before the next frame lands, does not star
     getItem: (key: string) => items.get(key) ?? null,
     setItem: (key: string, value: string) => { items.set(key, value); },
   } as Storage;
-  const badged = (tiles: Iterable<XpmBitmapElement>) => [...tiles].some((tile) => rgbHash(tile, 15) === BADGE_NARROW);
   await withApp("welcome-ok", () => Response.json(demoBody(1)), async ({ advance, send, display, draws }) => {
     await advance(1_000);
     await advance(2_000);
@@ -304,8 +302,8 @@ test("OK pressed as the welcome ends, before the next frame lands, does not star
     await send({ key: "ok", action: "short" });
     await ending;
     await advance(3_500);
-    expect(draws.some((elements) => badged(elements))).toBe(false);
-    expect(badged(display.values())).toBe(false);
+    expect(draws.some((elements) => hasDemo(elements))).toBe(false);
+    expect(hasDemo(display.values())).toBe(false);
   }, {}, undefined, storage);
 });
 
@@ -329,11 +327,11 @@ test("repeated empty catalogues still start DEMO and allow NO MAC", async () => 
   await withApp("empty-catalogue", () => Response.json({ epoch: 1 }), async ({ advance, display, send }) => {
     await advance(2_000);
     await advance(3_000);
-    expect(rgbHash(display.get(TILE_IDS[0])!, 15)).toBe(BADGE_NARROW);
+    expect(display.has("demo")).toBe(true);
     await send({ key: "ok", action: "short" });
     expect(rgbHash(display.get(TILE_IDS[0])!)).toBe(NO_MAC_A);
     await send({ key: "ok", action: "short" });
-    expect(rgbHash(display.get(TILE_IDS[0])!, 15)).toBe(BADGE_NARROW);
+    expect(display.has("demo")).toBe(true);
   }, {}, (epoch) => catalogue(epoch, []));
 });
 
@@ -349,10 +347,10 @@ test("stale feed replies do not extend the NO MAC deadline or end DEMO", async (
     await send({ key: "ok", action: "short" });
     body = { ...body, age: 30_000 };
     await advance(16_000);
-    expect(rgbHash(display.get(TILE_IDS[0])!, 15)).toBe(BADGE_NARROW);
+    expect(display.has("demo")).toBe(true);
     body = demoBody(2);
     await advance(17_000);
-    expect(rgbHash(display.get(TILE_IDS[0])!, 15)).not.toBe(BADGE_NARROW);
+    expect(display.has("demo")).toBe(false);
   });
 });
 
@@ -447,9 +445,9 @@ test("DEMO advances during a stalled poll and every draw carries the approved ba
       polls++;
       return stalled.promise;
     });
-    for (const [index, [slot, x, y, width]] of [
+    for (const [index, [slot, x, y]] of [
       // Three- and four-column pages are centered, 1 and 3 pixels in from the panel edge.
-      [0, 3, 0, 15], [0, 0, 0, 17], [0, 1, 0, 17], [0, 0, 0, 17], [2, 0, 9, 17],
+      [0, 3, 0], [0, 0, 0], [0, 1, 0], [0, 0, 0], [2, 0, 9],
     ].entries()) {
       if (index > 0) await send({ key: "encoder", action: "clockwise" });
       const beforeTick = draws.length;
@@ -457,10 +455,16 @@ test("DEMO advances during a stalled poll and every draw carries the approved ba
       if (index === 0) expect(draws.length).toBeGreaterThan(beforeTick);
       const pageDraws = draws.slice(since);
       expect(pageDraws.length).toBeGreaterThan(0);
+      expect(display.get(TILE_IDS[slot])).toMatchObject({ x, y });
       for (const elements of pageDraws) {
-        const tile = elements.find(({ id }) => id === TILE_IDS[slot])!;
-        expect(tile).toMatchObject({ x, y });
-        expect(rgbHash(tile, width)).toBe(width === 15 ? BADGE_NARROW : BADGE_WIDE);
+        const overlay = elements.filter((element) => element.id === "demo");
+        expect(overlay).toHaveLength(1);
+        expect(overlay[0]).toMatchObject({ x: 0, y: 9, z_index: 50 });
+        expect(overlay[0].data.split("\n").slice(2)).toEqual([
+          ". c #FFB000", "* c #000000",
+          ".................", ".**..***.*.*..*..", ".*.*.*...***.*.*.", ".*.*.**..***.*.*.",
+          ".*.*.*...*.*.*.*.", ".**..***.*.*..*..", ".................",
+        ]);
       }
       since = draws.length;
     }
@@ -472,21 +476,39 @@ test("DEMO advances during a stalled poll and every draw carries the approved ba
   }, values);
 });
 
+test("the screen overlay fades independently of the page and restarts bright on DEMO entry", async () => {
+  await withApp("demo-fade", refused, async ({ advance, send, display }) => {
+    for (const [time, opacity] of [
+      [3_000, 80], [7_999, 80], [8_000, 80], [8_500, 50], [9_000, 20],
+      [11_999, 20], [12_000, 20], [12_500, 50], [13_000, 80], [19_000, 20],
+    ]) {
+      await advance(time);
+      expect(display.get("demo")?.opacity).toBe(opacity);
+    }
+    await send({ key: "encoder", action: "clockwise" });
+    expect(display.get("demo")?.opacity).toBe(20);
+    await send({ key: "ok", action: "short" });
+    expect(display.has("demo")).toBe(false);
+    await send({ key: "ok", action: "short" });
+    expect(display.get("demo")?.opacity).toBe(80);
+  });
+});
+
 test("OK returns to No Mac after an empty live response and the first real sample exits DEMO", async () => {
   const ok = { key: "ok", action: "short" };
   const body = { ...demoBody(1), epoch: 2 };
   await withApp("recover", refused, async ({ advance, send, respondWith, draws, display, feedRequests }) => {
     await advance(3_000);
-    expect(rgbHash(display.get(TILE_IDS[0])!, 15)).toBe(BADGE_NARROW);
+    expect(display.has("demo")).toBe(true);
 
     respondWith(() => Response.json({ ...body, last: 0, age: null, cur: body.cur.map(() => null), rows: [] }));
     await advance(4_000);
-    expect(rgbHash(display.get(TILE_IDS[0])!, 15)).toBe(BADGE_NARROW);
+    expect(display.has("demo")).toBe(true);
     await send(ok);
     expect([...display.keys()]).toEqual([TILE_IDS[0]]);
     expect(rgbHash(display.get(TILE_IDS[0])!)).toBe(NO_MAC_A);
     await send(ok);
-    expect(rgbHash(display.get(TILE_IDS[0])!, 15)).toBe(BADGE_NARROW);
+    expect(display.has("demo")).toBe(true);
 
     respondWith(() => Response.json(body));
     await advance(5_000);
@@ -823,11 +845,11 @@ test("the rotation interval starts when a page appears, not under NO MAC", async
     expect(display.size).toBe(1);
     setTime(6_900);
     await send({ key: "ok", action: "short" });
-    expect(display.size).toBe(4);
+    expect([...display.keys()]).toEqual([...TILE_IDS, "demo"]);
     for (let t = 7_000; t <= 11_000; t += 1_000) await advance(t);
-    expect(display.size).toBe(4);
+    expect([...display.keys()]).toEqual([...TILE_IDS, "demo"]);
     await advance(12_000);
-    expect(display.size).toBe(2);
+    expect([...display.keys()]).toEqual([...TILE_IDS.slice(0, 2), "demo"]);
   }, {}, undefined, { rotate: "on" });
 });
 
@@ -889,7 +911,7 @@ test("the first NO MAC frame does not rotate an unseen page behind the message",
     expect(rgbHash(display.get(TILE_IDS[0])!)).toBe(NO_MAC_A);
     setTime(15_100);
     await send({ key: "ok", action: "short" });
-    expect(display.size).toBe(1);
+    expect([...display.keys()]).toEqual([TILE_IDS[0], "demo"]);
   }, values, undefined, { rotate: "on" });
 });
 
@@ -952,14 +974,14 @@ test("a backward clock step cannot pass off a stale sample as live or hold off N
   await withApp("clock-step", () => Response.json(staleBody(15_000)), async ({ advance, display, respondWith, send }) => {
     // A companion that only ever sends stale samples lets DEMO start by itself.
     await advance(15_000);
-    expect(rgbHash(display.get(TILE_IDS[0])!, 15)).toBe(BADGE_NARROW);
+    expect(display.has("demo")).toBe(true);
     const pending = Promise.withResolvers<Response>();
     respondWith(() => pending.promise);
     await advance(16_000);
     await advance(-14_000);
     pending.resolve(Response.json(staleBody(16_000)));
     await Bun.sleep(0);
-    expect(rgbHash(display.get(TILE_IDS[0])!, 15)).toBe(BADGE_NARROW);
+    expect(display.has("demo")).toBe(true);
     await send({ key: "ok", action: "short" });
     // BusyMon's clock holds through the step, so it has been offline 16 s: the second NO MAC frame.
     expect(rgbHash(display.get(TILE_IDS[0])!)).toBe(NO_MAC_B);
@@ -969,7 +991,7 @@ test("a backward clock step cannot pass off a stale sample as live or hold off N
 test("a fresh sample on a slow request still ends DEMO", async () => {
   await withApp("latency", () => Response.json(staleBody(15_000)), async ({ advance, display, respondWith }) => {
     await advance(15_000);
-    expect(rgbHash(display.get(TILE_IDS[0])!, 15)).toBe(BADGE_NARROW);
+    expect(display.has("demo")).toBe(true);
     const pending = Promise.withResolvers<Response>();
     respondWith(() => pending.promise);
     await advance(16_000);
@@ -977,7 +999,7 @@ test("a fresh sample on a slow request still ends DEMO", async () => {
     pending.resolve(Response.json({ ...demoBody(17), age: 200 }));
     await Bun.sleep(0);
     expect(display.size).toBe(TILE_IDS.length);
-    expect(rgbHash(display.get(TILE_IDS[0])!, 15)).not.toBe(BADGE_NARROW);
+    expect(display.has("demo")).toBe(false);
     expect(cpuDashed(display)).toBe(false);
   });
 });

@@ -44,12 +44,17 @@ The RAM settings SHALL offer **Show pressure % on narrow tiles**, defaulting to 
 
 ### Requirement: DEMO and display palette
 
-The history tile SHALL render the same graph and readings in labeled DEMO mode using synthetic samples. When the first tile in four columns is RAM pressure history, the DEMO badge replaces its header without covering the graph or corner number. Use the same header placement in three columns when the first tile has a corner pressure reading. Every tile bitmap SHALL fit the 32-color XPM palette limit.
+DEMO SHALL draw its label over the lower-left corner of the screen, independent of page layout. The underlying widgets SHALL keep their headers, graphs and corner readings. Each bitmap SHALL fit the 32-color XPM palette limit.
+
+#### Scenario: Show simulated readings
+
+- **WHEN** DEMO starts
+- **THEN** the amber label starts at 80% opacity for five seconds, fades to 20% over one second, stays dim for three seconds and fades back over one second. This cycle repeats across page changes. The label clears when simulated readings leave the screen.
 
 #### Scenario: Compare normal and critical DEMO history
 
 - **WHEN** two four-column DEMO frames have the same current reading but different preceding pressure levels
-- **THEN** the first tile has an identical DEMO badge in both frames and shows the corresponding history colors below it.
+- **THEN** the first history tile keeps its header and shows the corresponding history colors under the overlay.
 
 ### Requirement: Physical demo and distribution boundary
 
