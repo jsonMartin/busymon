@@ -735,6 +735,15 @@ fn doctor_distinguishes_app_absence_from_bad_or_oversized_inventory() {
 }
 
 #[test]
+fn doctor_catalog_api_matches_the_app_manifest() {
+    let manifest = serde_json::from_str::<serde_json::Value>(include_str!(
+        "../../../bar/src/appmeta/manifest.json"
+    ))
+    .unwrap();
+    assert_eq!(manifest["api_version"].as_str(), Some(CATALOG_API));
+}
+
+#[test]
 fn doctor_checks_api_versions_numerically_and_prioritizes_firmware() {
     for present in [false, true] {
         let mut usb = Wire {
