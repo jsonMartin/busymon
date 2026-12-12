@@ -180,8 +180,8 @@ test("a queued cue cannot carry an already expired cooldown into a new epoch", (
   expect(at(3, 0.98, [], 0, 2)?.last).toBe(3);
 });
 
-test("pending draws use the latest confirming cursor for cooldown and drain in order", () => {
-  const { at, evaluator } = fixture({ ...cpuRule, sustain: 1, cooldown: 2 });
+test("a slow draw keeps only the newest waiting crossing and preserves the active draw", () => {
+  const { at, evaluator } = fixture({ ...cpuRule, sustain: 1, cooldown: 2, output: "chime" });
   const crossing = (start: number) => {
     at(start, 0.8);
     at(start + 1, 0.95);
@@ -192,16 +192,46 @@ test("pending draws use the latest confirming cursor for cooldown and drain in o
   const second = crossing(4)!;
   const third = crossing(7)!;
   expect([first?.last, second?.last, third?.last]).toEqual([3, 6, 9]);
-  for (const event of [first, second, third]) {
-    expect(evaluator.pendingCue).toBe(event);
-    expect(evaluator.cueStarted(event)).toBe(true);
-    evaluator.setCueInFlight(undefined);
-  }
+  expect(evaluator.pendingCue).toBe(third);
+  expect(evaluator.cueStarted(first)).toBe(false);
+  evaluator.setCueInFlight(undefined);
+  expect(evaluator.cueStarted(second)).toBe(false);
+  expect(evaluator.pendingCue).toBe(third);
+  expect(evaluator.cueStarted(third)).toBe(true);
   expect(evaluator.pendingCue).toBeUndefined();
 });
 
-test("a dispatched cue reserves its epoch through a feed interruption and commits cooldown on acknowledgement", () => {
-  const { at, evaluator } = fixture({ ...cpuRule, sustain: 1 });
+test("slow output cannot replay five minutes of crossings after recovery", () => {
+  const { at, evaluator } = fixture({ ...cpuRule, sustain: 1, cooldown: 1 });
+  for (let cursor = 1; cursor <= 300; cursor += 3) {
+    at(cursor, 0.8);
+    at(cursor + 1, 0.95);
+    expect(at(cursor + 2, 0.95)?.last).toBe(cursor + 2);
+  }
+  expect(evaluator.pendingCue?.last).toBe(300);
+  at(301, 0.8);
+  expect(evaluator.pendingCue).toBeUndefined();
+});
+
+test.each(["clear", "stale", "invalid", "gap", "interruption"])("%s discards an unsent cue without cooldown", (cause) => {
+  const { at, evaluator } = fixture({ ...cpuRule, sustain: 1, cooldown: 60 });
+  at(1, 0.8);
+  at(2, 0.95);
+  const event = at(3, 0.95)!;
+  if (cause === "clear") at(4, 0.9);
+  if (cause === "stale") at(3, 0.95, [], 3_000);
+  if (cause === "invalid") at(4, null);
+  if (cause === "gap") at(6, 0.95);
+  if (cause === "interruption") evaluator.interrupt();
+  expect(evaluator.pendingCue).toBeUndefined();
+  expect(evaluator.cueStarted(event)).toBe(false);
+  at(7, 0.8);
+  at(8, 0.95);
+  expect(at(9, 0.95)?.last).toBe(9);
+});
+
+test("a fresh clear silences a dispatched cue after interruption but preserves its cooldown", () => {
+  const { at, evaluator } = fixture({ ...cpuRule, sustain: 1, output: "chime" });
   at(1, 0.8);
   at(2, 0.98);
   const cue = at(3, 0.98)!;
@@ -210,7 +240,7 @@ test("a dispatched cue reserves its epoch through a feed interruption and commit
   at(4, 0.8);
   expect(at(5, 0.98)).toBeUndefined();
   expect(at(6, 0.98)).toBeUndefined();
-  expect(evaluator.cueStarted(cue)).toBe(true);
+  expect(evaluator.cueStarted(cue)).toBe(false);
   evaluator.setCueInFlight(undefined);
 
   at(7, 0.8);
@@ -221,8 +251,8 @@ test("a dispatched cue reserves its epoch through a feed interruption and commit
   expect(at(12, 0.98)?.last).toBe(12);
 });
 
-test("acknowledging an old-epoch cue preserves the new epoch's pending cue", () => {
-  const { at, evaluator, feed, ids } = fixture({ ...cpuRule, sustain: 1 });
+test("a new epoch's clear silences an old chime without cancelling the new cue", () => {
+  const { at, evaluator, feed, ids } = fixture({ ...cpuRule, sustain: 1, output: "chime" });
   at(1, 0.8);
   at(2, 0.98);
   const cue = at(3, 0.98)!;
@@ -233,7 +263,7 @@ test("acknowledging an old-epoch cue preserves the new epoch's pending cue", () 
   expect(at(2, 0.98, [], 0, 2)).toBeUndefined();
   const next = at(3, 0.98, [], 0, 2)!;
   expect(next.last).toBe(3);
-  expect(evaluator.cueStarted(cue)).toBe(true);
+  expect(evaluator.cueStarted(cue)).toBe(false);
   evaluator.setCueInFlight(undefined);
   expect(evaluator.pendingCue).toBe(next);
 });

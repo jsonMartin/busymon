@@ -36,7 +36,7 @@ type AlertCue = {
   fallback: ReturnType<typeof setInterval>;
 };
 
-// Firmware responses lack clone(), and retrying a rejected play can restart a cancelled chime.
+// Firmware responses lack clone(), and the SDK can retry a rejected cue after cancellation or expiry.
 async function deviceRequest(
   path: string, method: "POST" | "DELETE", body: object, onError: (response: Response) => Promise<void>,
 ): Promise<void> {
@@ -210,14 +210,26 @@ function main(): void {
     const clearOverlay = displayed?.overlay && !overlay;
     if (event) alerts?.setCueInFlight(event);
     try {
-      await device.DisplayDraw({ application_name, priority: 50, elements });
+      const frame = { application_name, priority: 50, elements };
+      if (event) {
+        await deviceRequest("display/draw", "POST", frame, async (response) => {
+          const body = await response.json().catch(() => undefined) as { error?: string } | undefined;
+          throw new Error(body?.error || `Alert draw HTTP ${response.status}`);
+        });
+      } else {
+        await device.DisplayDraw(frame);
+      }
       if (event && !stopped && revision === alertRevision) {
-        alerts?.cueStarted(event);
+        const mayChime = alerts?.cueStarted(event);
         holdAlertFrame(ALERT_CUE_MS);
-        if (rule.output === "chime") void playChime().catch(report);
+        if (mayChime && rule.output === "chime") void playChime().catch(report);
       } else if (!stopped && previous === "alert" && revision === alertRevision && alerts?.needsCueGap) {
         holdAlertFrame(ALERT_GAP_MS);
       }
+    } catch (error) {
+      // A client timeout can follow visible pixels. Keep cooldown without playing audio.
+      if (event && error instanceof Error && error.name === "AbortError") alerts?.cueStarted(event);
+      throw error;
     } finally {
       if (event) alerts?.setCueInFlight(undefined);
     }
@@ -366,11 +378,13 @@ function main(): void {
     const revision = alertRevision;
     const alertEnabled = settings?.alerts.enabled;
     pollStarted = started;
-    const response = await fetch(url);
-    if (stopped || url !== samples.url()) return false;
-    if (!response.ok) throw new Error(`Companion HTTP ${response.status}`);
+    let received = false;
     let offered = false;
     try {
+      const response = await fetch(url);
+      if (stopped || url !== samples.url()) return false;
+      if (!response.ok) throw new Error(`Companion HTTP ${response.status}`);
+      received = true;
       const body: unknown = await response.json();
       if (stopped || url !== samples.url()) return false;
       const now = clock();
@@ -406,7 +420,11 @@ function main(): void {
       if (late) throw new Error("Companion request timed out");
       return true;
     } finally {
-      if (!stopped && revision === alertRevision && alertEnabled && url !== CATALOGUE && !offered) alerts?.interrupt();
+      if (!stopped && revision === alertRevision && alertEnabled && url !== CATALOGUE && !offered) {
+        // Only a missed poll can be bridged by the next reply's validated history.
+        if (received) alerts?.interrupt();
+        else alerts?.discardPending();
+      }
     }
   }
 
@@ -459,6 +477,7 @@ function main(): void {
       saveDwell();
       storePage(pages[pageIndex]);
       stopped = true;
+      alerts?.cancel();
       const stopAudio = cancelAlert();
       clearInterval(timer);
       cancelFade();

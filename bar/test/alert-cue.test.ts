@@ -54,7 +54,7 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
   let age: number | null = 0;
   let nextSample: Promise<void | Response> | undefined;
   let nextDraw: Promise<void | Response> | undefined;
-  let nextDrawAck: Promise<void> | undefined;
+  let nextDrawAck: Promise<void> | "timeout" | undefined;
   let firmwareExpiry: ReturnType<typeof setTimeout> | undefined;
   let nextPlay: Promise<void | Response> | undefined;
   let nextClear: Response | undefined;
@@ -93,7 +93,7 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
       page_4: empty, page_5: empty, ...EMPTY_ADDED_PAGES, alerts: options,
     } });
     if (url.pathname === "/api/display/draw" && request.method === "POST") {
-      const { elements } = await request.json() as { elements: XpmBitmapElement[] };
+      const { elements } = await request.clone().json() as { elements: XpmBitmapElement[] };
       const gate = nextDraw;
       nextDraw = undefined;
       const ack = nextDrawAck;
@@ -115,6 +115,11 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
         }
       }
       recordFrame();
+      if (ack === "timeout") {
+        await new Promise<never>((_, reject) => {
+          request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
+        });
+      }
       await ack;
       return Response.json({ result: "OK" });
     }
@@ -160,7 +165,7 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
     back: () => close(),
     holdSample: (gate: Promise<void | Response>) => { nextSample = gate; },
     holdDraw: (gate: Promise<void | Response>) => { nextDraw = gate; },
-    holdDrawAck: (gate: Promise<void>) => { nextDrawAck = gate; },
+    holdDrawAck: (gate: Promise<void> | "timeout") => { nextDrawAck = gate; },
     holdPlay: (gate: Promise<void | Response>) => { nextPlay = gate; },
     rejectClear: (result: Response) => { nextClear = result; },
     setEpoch: (value: number) => { epoch = value; },
@@ -292,6 +297,27 @@ test("a failed cue draw leaves the event available for the next successful displ
     expect(app.audio).toEqual([chimeRequest]);
     expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Draw conflict"]);
   } finally {
+    await app.dispose();
+  }
+});
+
+test("a rejected alert draw cannot retry after the reading clears", async () => {
+  const app = alertApp({ output: "chime" });
+  const rejected = Promise.withResolvers<Response>();
+  try {
+    await import("../src/main?recovered-draw-405");
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    app.holdDraw(rejected.promise);
+    await app.advance(2_000, 3, 0.95);
+    await app.advance(3_000, 4, 0.8);
+    rejected.resolve(Response.json({ error: "Rejected" }, { status: 405 }));
+    await Bun.sleep(0);
+    expect(app.pulses).toEqual([]);
+    expect(app.audio).toEqual([]);
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Rejected"]);
+  } finally {
+    rejected.resolve(Response.json({ result: "OK" }));
     await app.dispose();
   }
 });
@@ -534,6 +560,102 @@ test("short Back drops a pulse queued behind another draw before clearing the di
   }
 });
 
+test.each(["clear", "unavailable", "expired", "late acknowledgement"])("%s prevents delayed alert output", async (cause) => {
+  const app = alertApp({ output: "chime" });
+  const draw = Promise.withResolvers<void>();
+  try {
+    await import(`../src/main?delayed-output-${cause}`);
+    await Bun.sleep(0);
+    if (cause !== "late acknowledgement") app.holdDraw(draw.promise);
+    await app.advance(1_000, 2, 0.95);
+    if (cause === "late acknowledgement") app.holdDrawAck(draw.promise);
+    await app.advance(2_000, 3, 0.95);
+    const expected = cause === "late acknowledgement" ? ["pulse"] : [];
+    expect(app.outputs).toEqual(expected);
+    if (cause === "clear") {
+      await app.advance(3_000, 4, 0.8);
+    } else if (cause === "unavailable") {
+      app.holdSample(Promise.resolve(Response.json({}, { status: 503 })));
+      await app.advance(3_000, 4, 0.95);
+    } else {
+      // The emulated wall clock stays frozen while the output deadline passes.
+      await Bun.sleep(3_050);
+    }
+    draw.resolve();
+    await Bun.sleep(0);
+    expect(app.outputs).toEqual(expected);
+    expect(app.audio).toEqual([]);
+    if (cause === "unavailable") expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Companion HTTP 503"]);
+  } finally {
+    draw.resolve();
+    await app.dispose();
+  }
+});
+
+test.each(["503", "disconnect"])("one missed poll (%s) still accepts a verified high history row", async (failure) => {
+  const app = alertApp({ output: "chime", sustain: 2 });
+  try {
+    await import(`../src/main?missed-poll-${failure}`);
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    app.holdSample(failure === "503" ? Promise.resolve(Response.json({}, { status: 503 }))
+      : Promise.reject(new Error("Disconnected")));
+    await app.advance(2_000, 3, 0.95);
+    expect(app.outputs).toEqual([]);
+    app.holdSample(Promise.resolve(Response.json(snapshot(1, 4, ["cpu", "gpu"], [0.95, 0.1], [[3, 0.95, 0.1]]))));
+    await app.advance(3_000, 4, 0.95);
+    expect(app.outputs).toEqual(["pulse", "play"]);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test("a visible blink keeps cooldown if its display request times out", async () => {
+  const app = alertApp({ output: "chime", cooldown: 60 });
+  try {
+    await import("../src/main?timeout-after-pixels");
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    app.holdDrawAck("timeout");
+    await app.advance(2_000, 3, 0.95);
+    expect(app.outputs).toEqual(["pulse"]);
+    await Bun.sleep(3_050);
+    expect(app.errors).toHaveLength(1);
+    await app.advance(5_100, 4, 0.8);
+    await app.advance(6_100, 5, 0.95);
+    await app.advance(7_100, 6, 0.95);
+    expect(app.pulses).toHaveLength(1);
+    expect(app.audio).toEqual([]);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test("a fresh clear silences a pending memory chime and lets the visible blink finish", async () => {
+  const app = alertApp({ metric: "mem.pressure.level", output: "chime" });
+  const ack = Promise.withResolvers<void>();
+  try {
+    await import("../src/main?pressure-clear-before-chime");
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.8, 4);
+    app.holdDrawAck(ack.promise);
+    await app.advance(2_000, 3, 0.8, 4);
+    expect(app.display.get(TILE_IDS[0])).toEqual(memoryPulse);
+    await app.advance(3_000, 4, 0.8, 2);
+    ack.resolve();
+    await Bun.sleep(0);
+    expect(app.outputs).toEqual(["pulse"]);
+    expect(app.display.get(TILE_IDS[0])).toEqual(memoryPulse);
+    await Bun.sleep(2_100);
+    expect(app.display.get(TILE_IDS[0])).toBeDefined();
+    expect(app.display.get(TILE_IDS[0])?.timeout).toBeUndefined();
+    expect(app.outputs).toEqual(["pulse"]);
+  } finally {
+    ack.resolve();
+    await app.dispose();
+  }
+});
+
 test("off-page critical pressure draws the labeled pulse and plays one chime at existing volume", async () => {
   const app = alertApp({ metric: "mem.pressure.level", output: "chime" });
   try {
@@ -668,14 +790,16 @@ test.each([
     }
     await app.advance(5_000 + step, 6, 0.95);
     const cue = output === "led" ? ["pulse"] : ["pulse", "play"];
-    expect(app.outputs).toEqual(cue);
+    // Only the early acknowledgement precedes the clear at cursor 4.
+    const firstCue = afterRestore ? cue : ["pulse"];
+    expect(app.outputs).toEqual(firstCue);
     const deadline = performance.now() + 3_000;
     while (app.pulses.length < 2 && performance.now() < deadline) await Bun.sleep(10);
     const frames = app.displayFrames.slice(first);
     expect(frames.map(({ tile }) => tile?.timeout)).toEqual([5, undefined, 5]);
     expect(frames[1].tile).toBeDefined();
     expect(frames[2].at - frames[1].at).toBeGreaterThanOrEqual(200);
-    expect(app.outputs).toEqual([...cue, ...cue]);
+    expect(app.outputs).toEqual([...firstCue, ...cue]);
   } finally {
     ack.resolve();
     await app.dispose();

@@ -32,7 +32,7 @@ BusyMon SHALL provide opt-in threshold alerts for live readings on its USB conne
 
 ### Requirement: Crossing, local cue and cooldown
 
-BusyMon SHALL emit one local cue per qualifying fresh crossing, subject to sustain and cooldown.
+BusyMon SHALL emit one local cue per qualifying fresh crossing, subject to sustain, cooldown and the output deadline.
 
 #### Scenario: Sustain and clear
 
@@ -43,6 +43,21 @@ BusyMon SHALL emit one local cue per qualifying fresh crossing, subject to susta
 
 - **WHEN** a crossing qualifies
 - **THEN** BusyMon SHALL blink once and, in **LED + chime**, play one short chime at the Bar's existing volume. Show a two-second pulse on the front LED matrix with a readable metric label so the cue makes sense without sound or color. The cue clears itself and the normal page resumes. No button press is required to acknowledge it. Recovery is a fresh reading on the clear side of the threshold and is silent.
+
+#### Scenario: A slow display delays output
+
+- **WHEN** a crossing qualifies while the display is busy
+- **THEN** BusyMon SHALL keep only the newest waiting cue. Discard a waiting cue when the metric clears, the reading becomes stale or invalid, or the feed is interrupted. A discarded cue starts no cooldown. Separate timely pulses with the normal page.
+
+#### Scenario: Recovery before the chime
+
+- **WHEN** a fresh current reading clears the alert while the display acknowledgement is pending
+- **THEN** BusyMon SHALL let the blink finish and keep its cooldown. It SHALL discard the unplayed chime for that crossing, even if the metric rises again before the acknowledgement. A chime already playing may finish.
+
+#### Scenario: The output deadline expires
+
+- **WHEN** three seconds have elapsed on the Bar since BusyMon confirmed a crossing
+- **THEN** BusyMon SHALL start neither a waiting blink nor a chime for that crossing, even if the display acknowledges the blink late. A blink already sent may finish and retains its cursor-based cooldown. Wall-clock changes do not move this deadline.
 
 #### Scenario: Start and enforce cooldown
 
