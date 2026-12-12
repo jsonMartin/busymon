@@ -142,7 +142,7 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
       return Response.json({ result: "OK" });
     }
     if (url.pathname === "/api/audio/play" && request.method === "POST") {
-      audio.push(await request.json());
+      audio.push(await request.clone().json());
       outputs.push("play");
       const gate = nextPlay;
       nextPlay = undefined;
@@ -170,7 +170,7 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
       now = at;
       last = cursor;
       cpu = value;
-      gpu = cursor / 10;
+      gpu = (cursor % 11) / 10;
       pressure = pressureLevel;
       poll();
       await Bun.sleep(0);
@@ -348,7 +348,7 @@ test("a cue plays its chime even when clearing the previous layout fails", async
   }
 });
 
-test("live widgets and alerts share the sample age limit, and late replies leave DEMO silent", async () => {
+test("DEMO needs a timely sample under 1,500 ms, while live alerts accept ages under 3,000 ms", async () => {
   const app = alertApp();
   const demo = () => app.display.get(TILE_IDS[0])?.data.includes("* c #FFB000");
   try {
@@ -371,9 +371,17 @@ test("live widgets and alerts share the sample age limit, and late replies leave
     }
 
     await app.advance(10_000, 6, 0.8);
-    expect(demo()).toBe(false);
     await app.advance(11_000, 7, 0.95);
+    app.setAge(1_500);
     await app.advance(12_000, 8, 0.95);
+    expect(demo()).toBe(true);
+    expect(app.pulses).toEqual([]);
+    app.setAge(1_499);
+    await app.advance(13_000, 9, 0.8);
+    expect(demo()).toBe(false);
+    app.setAge(2_999);
+    await app.advance(14_000, 10, 0.95);
+    await app.advance(15_000, 11, 0.95);
     expect(app.pulses).toEqual([expectedPulse]);
   } finally {
     await app.dispose();
@@ -722,6 +730,120 @@ test("a chime already rejected before short Back leaves other audio alone", asyn
     expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Missing chime"]);
   } finally {
     playing.resolve(Response.json({ result: "OK" }));
+    await app.dispose();
+  }
+});
+
+test("a rejected widget restoration still separates queued pulses", async () => {
+  const app = alertApp();
+  const ack = Promise.withResolvers<void>();
+  try {
+    await import("../src/main?restore-conflict");
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    const first = app.displayFrames.length;
+    app.holdDrawAck(ack.promise);
+    await app.advance(2_000, 3, 0.95);
+    await app.advance(3_000, 4, 0.8);
+    await app.advance(3_500, 4, 0.8);
+    ack.resolve();
+    await app.advance(4_000, 5, 0.95);
+    await app.advance(5_000, 6, 0.95);
+    app.holdDraw(Promise.resolve(Response.json({ error: "Restore conflict" }, { status: 409 })));
+    const deadline = performance.now() + 3_000;
+    while (!app.errors.length && performance.now() < deadline) await Bun.sleep(10);
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Restore conflict"]);
+    await app.advance(6_000, 7, 0.95);
+    while (app.pulses.length < 2 && performance.now() < deadline) await Bun.sleep(10);
+    const frames = app.displayFrames.slice(first);
+    expect(frames.map(({ size }) => size)).toEqual([1, 0, 1, 1]);
+    expect(frames.map(({ tile }) => tile?.timeout)).toEqual([5, undefined, undefined, 5]);
+    expect(frames[3].at - frames[2].at).toBeGreaterThanOrEqual(200);
+  } finally {
+    ack.resolve();
+    await app.dispose();
+  }
+});
+
+test("short Back leaves other audio alone after firmware rejects playback without Response.clone", async () => {
+  const app = alertApp({ output: "chime" });
+  try {
+    await import("../src/main?audio-firmware-404");
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    const rejected = Response.json({ error: "Missing chime" }, { status: 404 });
+    Object.defineProperty(rejected, "clone", { value: undefined });
+    app.holdPlay(Promise.resolve(rejected));
+    await app.advance(2_000, 3, 0.95);
+    app.back();
+    await app.closed;
+    expect(app.outputs).toEqual(["pulse", "play", "clear"]);
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Missing chime"]);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test("disabling alerts prevents replay after a delayed 405", async () => {
+  const app = alertApp({ output: "chime" });
+  const playing = Promise.withResolvers<Response>();
+  try {
+    await import("../src/main?audio-disabled-405");
+    await Bun.sleep(0);
+    await app.advance(8_000, 2, 0.95);
+    app.holdPlay(playing.promise);
+    await app.advance(9_000, 3, 0.95);
+    app.setOptions({ enabled: false });
+    await app.advance(10_000, 4, 0.8);
+    playing.resolve(Response.json({ error: "Rejected" }, { status: 405 }));
+    await Bun.sleep(0);
+    expect(app.outputs).toEqual(["pulse", "play", "stop"]);
+  } finally {
+    playing.resolve(Response.json({ result: "OK" }));
+    await app.dispose();
+  }
+});
+
+test("a two-second-old startup sample followed by an outage still starts DEMO with alerts enabled", async () => {
+  const app = alertApp();
+  try {
+    app.setAge(2_000);
+    await import("../src/main?startup-age-enabled");
+    await Bun.sleep(0);
+    app.holdSample(Promise.resolve(new Response(null, { status: 503 })));
+    await app.advance(3_100, 2, 0.95);
+    expect(app.display.get(TILE_IDS[0])?.data).toContain("* c #FFB000");
+  } finally {
+    await app.dispose();
+  }
+});
+
+test.each(["old", "late"])("a startup clear that is %s cannot arm alerts before a live reading", async (kind) => {
+  const app = alertApp({ output: "chime" });
+  const first = Promise.withResolvers<void>();
+  try {
+    if (kind === "old") app.setAge(1_500);
+    else app.holdSample(first.promise);
+    await import(`../src/main?startup-clear-${kind}`);
+    await Bun.sleep(0);
+    if (kind === "late") {
+      await app.advance(1_500, 1, 0.8);
+      first.resolve();
+      await Bun.sleep(0);
+    }
+    await app.advance(1_700, 2, 0.99);
+    await app.advance(2_700, 3, 0.99);
+    expect(app.outputs).toEqual([]);
+    app.setAge(0);
+    await app.advance(3_700, 4, 0.99);
+    await app.advance(4_700, 5, 0.99);
+    expect(app.outputs).toEqual([]);
+    await app.advance(5_700, 6, 0.8);
+    await app.advance(6_700, 7, 0.99);
+    await app.advance(7_700, 8, 0.99);
+    expect(app.outputs).toEqual(["pulse", "play"]);
+  } finally {
+    first.resolve();
     await app.dispose();
   }
 });

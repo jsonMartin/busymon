@@ -2,7 +2,7 @@ import { device } from "@shared/device";
 import { AlertEvaluator } from "./alerts";
 import manifest from "./appmeta/manifest.json";
 import { DEMO_CATALOGUE, DEMO_COLS, demoBody } from "./demo";
-import { CATALOGUE, HISTORY_SIZE, LATE_MS, POLL_MS, SampleWindow, STALE_MS } from "./samples";
+import { type AlertSample, CATALOGUE, HISTORY_SIZE, LATE_MS, POLL_MS, SampleWindow } from "./samples";
 import { normalizeSettings, RAM_PRESSURE_HISTORY, rotationPages, SETTINGS_REFRESH_MS, SETTINGS_VERSION } from "./settings";
 import type { ConfiguredPage, Layout, Settings } from "./settings";
 import { renderMessage, renderTiles, TILE_IDS } from "./tiles";
@@ -36,24 +36,31 @@ type AlertCue = {
   fallback: ReturnType<typeof setInterval>;
 };
 
-async function clearOwnedDisplay(): Promise<void> {
-  // Read the firmware error directly because its fetch response lacks the SDK's clone().
+// Firmware responses lack clone(), and retrying a rejected play can restart a cancelled chime.
+async function deviceRequest(
+  path: string, method: "POST" | "DELETE", body: object, onError: (response: Response) => Promise<void>,
+): Promise<void> {
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(), 3_000);
   try {
-    const response = await fetch(new Request(`${device.addr}/api/display/draw`, {
-      method: "DELETE",
+    const response = await fetch(new Request(`${device.addr}/api/${path}`, {
+      method,
       headers: { "Content-Type": "application/json", "X-API-Sem-Ver": device.apiSemver || manifest.api_version },
-      body: JSON.stringify({ application_name }),
+      body: JSON.stringify(body),
       signal: controller.signal,
     }));
-    if (response.ok) return;
-    const body = await response.json().catch(() => undefined) as { error?: string } | undefined;
-    if (response.status === 400 && body?.error === "this application_name is currently not displaying anything") return;
-    throw new Error(body?.error || `Display clear HTTP ${response.status}`);
+    if (!response.ok) await onError(response);
   } finally {
     clearTimeout(deadline);
   }
+}
+
+function clearOwnedDisplay(): Promise<void> {
+  return deviceRequest("display/draw", "DELETE", { application_name }, async (response) => {
+    const body = await response.json().catch(() => undefined) as { error?: string } | undefined;
+    if (response.status === 400 && body?.error === "this application_name is currently not displaying anything") return;
+    throw new Error(body?.error || `Display clear HTTP ${response.status}`);
+  });
 }
 
 function main(): void {
@@ -139,7 +146,8 @@ function main(): void {
     if (displayUncertain) {
       // A selective clear fails if any of its IDs are absent after a failed draw.
       await clearOwnedDisplay();
-      displayed = undefined;
+      // After a failed restoration, the next pulse still needs a visible page between alerts.
+      if (displayed?.layout !== "alert") displayed = undefined;
       displayUncertain = false;
       if (stopped) return;
     }
@@ -187,10 +195,10 @@ function main(): void {
     } finally {
       if (event) alerts?.setCueInFlight(undefined);
     }
+    displayed = { layout, tiles: tiles.map(({ data }) => data) };
     if (!stopped && oldCount > tiles.length) {
       await device.DisplayClear({ application_name, element_ids: TILE_IDS.slice(tiles.length, oldCount) });
     }
-    displayed = { layout, tiles: tiles.map(({ data }) => data) };
   }
 
   function holdAlertFrame(duration: number): void {
@@ -228,15 +236,14 @@ function main(): void {
     const playing: NonNullable<typeof chime> = {};
     chime = playing;
     try {
-      await device.AudioPlay({ application_name, path: ALERT_CHIME });
+      await deviceRequest("audio/play", "POST", { application_name, path: ALERT_CHIME }, async (response) => {
+        // AudioStop is global. Retire a rejected play before reading the error body.
+        if (response.status >= 400 && response.status < 500 && chime === playing) chime = undefined;
+        const body = await response.json().catch(() => undefined) as { error?: string } | undefined;
+        throw new Error(body?.error || `Audio play HTTP ${response.status}`);
+      });
     } catch (error) {
       report(error);
-      if (error instanceof Error && "status" in error && typeof error.status === "number" &&
-          error.status >= 400 && error.status < 500) {
-        // AudioStop is global. A rejected play leaves no BusyMon chime to stop.
-        if (chime === playing) chime = undefined;
-        return;
-      }
     }
     if (chime === playing) {
       playing.timer = setTimeout(() => {
@@ -340,26 +347,29 @@ function main(): void {
       if (stopped || url !== samples.url()) return false;
       const now = clock();
       const late = now - started >= LATE_MS;
-      // A late reply leaves DEMO on screen, even if its sample age is usable for alerts on a live page.
       const evaluator = revision === alertRevision && alertEnabled && !(late && (demo || demoDeclined))
         ? alerts : undefined;
+      let alertSample: AlertSample | undefined;
       try {
         if (!late || evaluator) {
           if (url === CATALOGUE) {
             samples.acceptCatalogue(body);
             configureFeed();
           } else if (samples.accept(body, late ? undefined : now, evaluator && ((sample) => {
-            offered = true;
-            evaluator.evaluate(sample);
+            alertSample = sample;
           }))) {
             freshAt = samples.sampleTime!;
-            // Only an active alert rule needs the display to follow the alert freshness window.
-            if (now - freshAt < (evaluator ? STALE_MS : LATE_MS)) {
+            if (now - freshAt < LATE_MS) {
               sampleErrors.clear();
               liveSeen = true;
               demo = undefined;
               demoDeclined = false;
             }
+          }
+          // Only a live session can use the longer alert freshness window, including late replies.
+          if (alertSample && evaluator && liveSeen && !demo && !demoDeclined) {
+            offered = true;
+            evaluator.evaluate(alertSample);
           }
         }
       } catch (error) {
