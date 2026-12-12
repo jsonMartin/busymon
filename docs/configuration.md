@@ -180,7 +180,7 @@ You can also set the interval on the Bar. Press Start and check the notice. If i
 
 The first time BusyMon opens, it shows a short welcome.
 
-When BusyMon starts and the companion does not answer, it starts **DEMO** after about three seconds. DEMO uses simulated readings and labels every screen that shows them. BusyMon returns to live readings when it receives a current sample from the companion.
+When BusyMon starts and the companion does not answer, it starts **DEMO** after about three seconds. DEMO uses simulated readings. The label in the lower-left corner dims after five seconds and brightens again at ten seconds so you can see the graph behind it. BusyMon returns to live readings when it receives a current sample from the companion.
 
 Press OK in DEMO for **NO MAC**, which alternates between a reminder to run the companion and a hint for returning to the demo. Press OK again to go back to DEMO.
 

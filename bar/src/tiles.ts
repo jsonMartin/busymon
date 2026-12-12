@@ -626,18 +626,20 @@ function paintCenteredText(bitmap: Bitmap, text: string, color: string, top = 0)
 
 const DEMO_BADGE_WIDTH = 17;
 
-function paintDemoBadge(bitmap: Bitmap, inHeader: boolean): void {
-  const width = inHeader ? bitmap.width : Math.min(DEMO_BADGE_WIDTH, bitmap.width);
-  const height = inHeader ? 5 : 7;
-  const y = inHeader ? 0 : bitmap.height - height;
-  const ink = "*";
-  bitmap.colors.push(`${ink} c #FFB000`);
-  for (let row = y; row < y + height; row++) {
-    const start = row * bitmap.width;
-    bitmap.pixels.fill(ink.charCodeAt(0), start, start + width);
-  }
-  paintText(bitmap, Math.floor((width - textWidth("DEMO")) / 2), "DEMO", ".", y + (inHeader ? 0 : 1));
+function demoOverlay(): XpmBitmapElement {
+  const bitmap = {
+    width: DEMO_BADGE_WIDTH, height: 7,
+    pixels: new Uint8Array(DEMO_BADGE_WIDTH * 7).fill(BLACK), colors: [". c #000000", "* c #FFB000"],
+  };
+  paintCenteredText(bitmap, "DEMO", "*", 1);
+  // A low z-index can put the badge behind newly added grid tiles after a page change.
+  return {
+    type: "xpmbitmap", id: "demo", display: "front", align: "top_left",
+    x: 0, y: FRONT_HEIGHT - bitmap.height, z_index: 50, data: xpm(bitmap),
+  };
 }
+
+export const DEMO_OVERLAY = demoOverlay();
 
 export function renderMessage(
   [title, hint]: readonly [string, string?], [titleInk, hintInk] = [MISSING, LABEL],
@@ -669,7 +671,6 @@ export function renderTiles(
   const edge = (FRONT_WIDTH - columns * width - (columns - 1) * gutter) / 2;
   const height = grid ? 7 : FRONT_HEIGHT;
   const alternate = widgets.ram.source === "alternate" && alternateRamPressure && frame.columns.has("mem.pressure");
-  const badgeSlot = grid ? 2 : 0;
   return (page?.slots ?? [null]).map((configuredWidget, slot) => {
     const ramHistory = configuredWidget === RAM_PRESSURE_HISTORY;
     const ram = configuredWidget === "ram" || ramHistory;
@@ -687,12 +688,7 @@ export function renderTiles(
     } else if (widget === "power_split") {
       paintPowerSplit(bitmap, frame, widgets.power_split);
     } else if (widget !== null) {
-      paintSingle(bitmap, frame, widget, widgets[widget], layout, grid && demo && slot === badgeSlot, showPercent, pressureHistory);
-    }
-    if (demo && slot === badgeSlot) {
-      // The bottom badge would obscure the pressure reading in these widths.
-      const inHeader = pressureHistory && (layout === "four" || layout === "three" && widgets.ram.showNarrowPressure === true);
-      paintDemoBadge(bitmap, inHeader);
+      paintSingle(bitmap, frame, widget, widgets[widget], layout, grid && demo && slot === 2, showPercent, pressureHistory);
     }
     return {
       type: "xpmbitmap", id: TILE_IDS[slot], display: "front", align: "top_left",

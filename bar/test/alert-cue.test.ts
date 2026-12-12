@@ -350,7 +350,7 @@ test("a cue plays its chime even when clearing the previous layout fails", async
 
 test("DEMO needs a timely sample under 1,500 ms, while live alerts accept ages under 3,000 ms", async () => {
   const app = alertApp();
-  const demo = () => app.display.get(TILE_IDS[0])?.data.includes("* c #FFB000");
+  const demo = () => app.display.has("demo");
   try {
     app.setAge(3_000);
     await import("../src/main?cue-demo-freshness");
@@ -812,7 +812,7 @@ test("a two-second-old startup sample followed by an outage still starts DEMO wi
     await Bun.sleep(0);
     app.holdSample(Promise.resolve(new Response(null, { status: 503 })));
     await app.advance(3_100, 2, 0.95);
-    expect(app.display.get(TILE_IDS[0])?.data).toContain("* c #FFB000");
+    expect(app.display.has("demo")).toBe(true);
   } finally {
     await app.dispose();
   }
@@ -837,11 +837,13 @@ test.each(["old", "late"])("a startup clear that is %s cannot arm alerts before 
     app.setAge(0);
     await app.advance(3_700, 4, 0.99);
     await app.advance(4_700, 5, 0.99);
-    expect(app.outputs).toEqual([]);
+    const cleanup = kind === "old" ? ["clear"] : [];
+    expect(app.display.has("demo")).toBe(false);
+    expect(app.outputs).toEqual(cleanup);
     await app.advance(5_700, 6, 0.8);
     await app.advance(6_700, 7, 0.99);
     await app.advance(7_700, 8, 0.99);
-    expect(app.outputs).toEqual(["pulse", "play"]);
+    expect(app.outputs).toEqual([...cleanup, "pulse", "play"]);
   } finally {
     first.resolve();
     await app.dispose();

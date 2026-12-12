@@ -233,21 +233,16 @@ test("RAM pressure history fits the XPM palette at every width, color mode, and 
   }
 });
 
-test("DEMO keeps the pressure graph and its corner reading visible below the badge", () => {
+test("DEMO preserves the RAM header, history and corner reading under the overlay", () => {
   const { widgets } = normalizeSettings({ ram: { show_narrow_pressure: true } });
   for (const layout of ["three", "four"] as const) {
-    const slots = [RAM_PRESSURE_HISTORY, "cpu", "gpu", "power"] as const;
+    const slots = [RAM_PRESSURE_HISTORY, "ram", "cpu", "gpu"] as const;
     const page: Page = { layout, slots: layout === "three" ? slots.slice(0, 3) : slots };
     const render = (level: number, demo = true) => renderTiles(
       frame([...Array<number>(14).fill(level), 2]), page, widgets, { demo },
     );
     const normal = render(1);
-    const critical = render(4);
-    const live = render(1, false);
-    const demoTile = readXpm(normal[0]);
-    expect(demoTile.palette.get("*")).toBe("#FFB000");
-    expect(demoTile.rows[0]).toStartWith(layout === "four" ? "..**...*.*.**.*" : "***..**...*.*.**.*");
-    expect(demoTile.rows.slice(5)).toEqual(readXpm(live[0]).rows.slice(5));
-    expect(demoTile.rows.slice(5)).not.toEqual(readXpm(critical[0]).rows.slice(5));
+    expect(normal).toEqual(render(1, false));
+    expect(readXpm(normal[0]).rows.slice(5)).not.toEqual(readXpm(render(4)[0]).rows.slice(5));
   }
 });
