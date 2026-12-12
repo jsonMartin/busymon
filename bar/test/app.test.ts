@@ -266,6 +266,18 @@ test("OK out of DEMO shows No Mac even after a stale sample, and OK starts DEMO 
   }, {}, (epoch) => ({ ...DEMO_CATALOGUE, epoch }));
 });
 
+test.each([[1_499, false], [1_500, true], [2_000, true]] as const)(
+  "with alerts off, a first sample aged %i ms followed by an outage keeps the startup cutoff",
+  async (age, expectDemo) => {
+    const first = () => Response.json({ ...demoBody(1), age });
+    await withApp(`first-age-${age}`, first, async ({ advance, display, respondWith }) => {
+      respondWith(refused);
+      await advance(3_000);
+      expect(rgbHash(display.get(TILE_IDS[0])!, 15) === BADGE_NARROW).toBe(expectDemo);
+    }, {}, (epoch) => ({ ...DEMO_CATALOGUE, epoch }));
+  },
+);
+
 test("a companion whose first sample is already stale still lets DEMO start at three seconds", async () => {
   const stale = () => Response.json({ ...demoBody(1), age: STALE_MS });
   const badged = (tiles: Iterable<XpmBitmapElement>) => [...tiles].some((tile) => rgbHash(tile, 15) === BADGE_NARROW);

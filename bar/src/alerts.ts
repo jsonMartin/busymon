@@ -25,7 +25,7 @@ export class AlertEvaluator {
   private seen: Cursor | undefined;
   private armed = false;
   private firstHigh: number | undefined;
-  private pending: AlertEvent | undefined;
+  private readonly pending: AlertEvent[] = [];
   private inFlight: AlertEvent | undefined;
   private cooldown: { epoch: number; until: number } | undefined;
 
@@ -50,7 +50,7 @@ export class AlertEvaluator {
 
   interrupt(): void {
     this.disarm();
-    this.pending = undefined;
+    this.pending.length = 0;
   }
 
   private disarm(): void {
@@ -59,7 +59,12 @@ export class AlertEvaluator {
   }
 
   get pendingCue(): AlertEvent | undefined {
-    return this.pending;
+    return this.pending[0];
+  }
+
+  get needsCueGap(): boolean {
+    // Otherwise a new cue still needs a clear and two highs on separate one-second polls.
+    return this.armed || this.pending.length > 0;
   }
 
   setCueInFlight(event: AlertEvent | undefined): void {
@@ -67,8 +72,8 @@ export class AlertEvaluator {
   }
 
   cueStarted(event: AlertEvent): boolean {
-    if (this.pending !== event && this.inFlight !== event) return false;
-    if (this.pending === event) this.pending = undefined;
+    if (this.pendingCue !== event && this.inFlight !== event) return false;
+    if (this.pendingCue === event) this.pending.shift();
     const until = event.last + this.rule.cooldown;
     if (this.seen?.epoch === event.epoch && this.seen.last < until) {
       this.cooldown = { epoch: event.epoch, until };
@@ -109,8 +114,9 @@ export class AlertEvaluator {
     }
     if (!this.armed) return;
     if (this.firstHigh === undefined) {
-      // A draw that is still pending reserves its epoch across a poll interruption.
-      if (this.pending || this.inFlight?.epoch === epoch || this.cooldown) {
+      // A slow draw reserves cooldown only through its cursor deadline, even across a poll interruption.
+      const latest = this.pending[this.pending.length - 1] ?? this.inFlight;
+      if (this.cooldown || (latest?.epoch === epoch && last < latest.last + this.rule.cooldown)) {
         this.disarm();
         return;
       }
@@ -119,7 +125,7 @@ export class AlertEvaluator {
     }
     if (last - this.firstHigh < this.rule.sustain) return;
     const event = { metric: this.rule.metric, value, epoch, last };
-    this.pending = event;
+    this.pending.push(event);
     this.disarm();
     return event;
   }

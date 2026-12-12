@@ -783,6 +783,31 @@ fn doctor_checks_api_versions_numerically_and_prioritizes_firmware() {
 }
 
 #[test]
+fn doctor_hides_malformed_installed_app_versions() {
+    let mut usb = Wire {
+        inventory: Some(
+            format!(
+                r#"{{"apps":[{{"id":"{APP}","version":"1.0.0\ninjected-version","api_version":"27.12.0\u001b[2Jinjected-api"}}]}}"#
+            )
+            .into_bytes(),
+        ),
+        ..Wire::default()
+    };
+    let lines = verify(
+        &mut Os::default(),
+        &mut usb,
+        2,
+        &["UNKNOWN Firmware API:", "UNKNOWN Feed pairing:"],
+    );
+    assert!(!lines.contains("injected-version"));
+    assert!(!lines.contains("injected-api"));
+    assert!(!lines.contains('\x1b'));
+    assert!(lines.lines().any(|line| {
+        line == "PASS Bar app: BusyMon installed, version unknown, minimum API unknown"
+    }));
+}
+
+#[test]
 fn doctor_reports_firewall_policy_and_inbound_socket_separately() {
     for (policy, incoming, status, verdict) in [
         (

@@ -38,8 +38,8 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
   };
   const unbound = Promise.withResolvers<void>();
   const display = new Map<string, XpmBitmapElement>();
-  const displayFrames: { at: number; size: number }[] = [];
-  const recordFrame = () => displayFrames.push({ at: performance.now(), size: display.size });
+  const displayFrames: { at: number; size: number; tile?: XpmBitmapElement }[] = [];
+  const recordFrame = () => displayFrames.push({ at: performance.now(), size: display.size, tile: display.get(TILE_IDS[0]) });
   const pulses: XpmBitmapElement[] = [];
   const projections: URL[] = [];
   const errors: string[] = [];
@@ -624,6 +624,52 @@ test.each(["settings", "short Back"])("%s stops a chime without waiting for its 
     expect(app.errors).toEqual([]);
   } finally {
     playing.resolve();
+    await app.dispose();
+  }
+});
+
+test.each([
+  ["led", false, 0], ["chime", false, 0], ["led", true, 0], ["chime", true, 0],
+  ["led", true, 1_000], ["chime", true, 1_000],
+] as const)("two distinct %s cues, after restoration %j, clock step %i ms", async (output, afterRestore, step) => {
+  const app = alertApp({ output });
+  const ack = Promise.withResolvers<void>();
+  try {
+    await import(`../src/main?slow-cue-crossing-${output}-${afterRestore}-${step}`);
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    const first = app.displayFrames.length;
+    app.holdDrawAck(ack.promise);
+    await app.advance(2_000, 3, 0.95);
+    if (afterRestore) {
+      await app.advance(2_980, 3, 0.95);
+      ack.resolve();
+      await Bun.sleep(0);
+    }
+    await app.advance(3_000, 4, 0.8);
+    await app.advance(4_000, 5, 0.95);
+    if (afterRestore) {
+      await app.advance(4_980, 5, 0.95);
+      const restoreDeadline = performance.now() + 3_000;
+      while (app.displayFrames.length < first + 2 && performance.now() < restoreDeadline) await Bun.sleep(10);
+      expect(app.displayFrames.length).toBe(first + 2);
+    } else {
+      await app.advance(4_500, 5, 0.95);
+      ack.resolve();
+      await Bun.sleep(0);
+    }
+    await app.advance(5_000 + step, 6, 0.95);
+    const cue = output === "led" ? ["pulse"] : ["pulse", "play"];
+    expect(app.outputs).toEqual(cue);
+    const deadline = performance.now() + 3_000;
+    while (app.pulses.length < 2 && performance.now() < deadline) await Bun.sleep(10);
+    const frames = app.displayFrames.slice(first);
+    expect(frames.map(({ tile }) => tile?.timeout)).toEqual([5, undefined, 5]);
+    expect(frames[1].tile).toBeDefined();
+    expect(frames[2].at - frames[1].at).toBeGreaterThanOrEqual(200);
+    expect(app.outputs).toEqual([...cue, ...cue]);
+  } finally {
+    ack.resolve();
     await app.dispose();
   }
 });
