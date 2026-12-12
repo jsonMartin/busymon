@@ -116,8 +116,10 @@ EOF
   export PATH="$apple_tools:$PATH"
 fi
 
-installer=(/bin/bash "$repo/install.sh" --prefix "$test_dir/install & test")
-binary="$test_dir/install & test/bin/busymon-companion"
+prefix="$test_dir/install & test"
+installer=(/bin/bash "$repo/install.sh" --prefix "$prefix")
+binary="$prefix/bin/busymon-companion"
+records="$prefix/.crates.toml"
 label=io.github.jsonmartin.busymon-companion
 plist="$BUSYMON_LAUNCH_AGENTS_DIR/$label.plist"
 
@@ -129,6 +131,9 @@ printf '%s\n' 'PASS: dry-run displays the build and plist without writing files.
 
 "${installer[@]}"
 [[ -x "$binary" ]]
+if [[ "$skip_build" != 1 ]]; then
+  grep -q '^"busymon-companion ' "$records"
+fi
 printf '%s\n' 'PASS: the installed companion is executable.'
 plutil -lint "$plist"
 [[ "$(plutil -extract Label raw -o - "$plist")" == "$label" ]]
@@ -144,6 +149,10 @@ printf '%s\n' 'PASS: the second install succeeds.'
 [[ -x "$binary" && -f "$plist" ]]
 "${installer[@]}" --uninstall
 [[ ! -e "$binary" && ! -e "$plist" ]]
+if [[ -f "$records" ]] && grep -q '^"busymon-companion ' "$records"; then
+  printf '%s\n' 'Cargo still records the uninstalled companion.' >&2
+  exit 1
+fi
 "${installer[@]}" --uninstall
 printf '%s\n' 'PASS: both uninstalls succeed and dry-run uninstall leaves the files in place.'
 
@@ -182,6 +191,14 @@ fi
 plan="$(/bin/bash -s -- --dry-run --prefix "$test_dir/piped" < "$repo/install.sh")"
 [[ "$plan" == *'cargo  install  --git'* && "$plan" == *'curl -fsSL'*'--uninstall'* ]]
 printf '%s\n' 'PASS: piped from stdin, the dry-run builds from the public repository.'
+
+before="$(find "$test_dir" -print)"
+truncated_status=0
+truncated="$(sed '$s/.$//' "$repo/install.sh" |
+  /bin/bash -s -- --dry-run --prefix "$test_dir/truncated" 2>&1)" || truncated_status=$?
+[[ "$truncated_status" -eq 2 && "$truncated" == *'unexpected end of file'* && "$truncated" != *'cargo  install'* ]]
+[[ "$(find "$test_dir" -print)" == "$before" ]]
+printf '%s\n' 'PASS: truncated input exits before planning or writing an installation.'
 
 before="$(find "$test_dir" -print)"
 for ref in v1.0.1 companion-v1.2.3 refs/tags/companion-v1.2.3; do

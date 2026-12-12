@@ -257,12 +257,19 @@ impl UsbProbe for Wire {
             "missing" => Err(LinkError::Absent("No USB host interface")),
             "error" => Err(LinkError::Unknown("OS query unavailable".into())),
             "ambiguous" => Err(LinkError::Ambiguous),
+            "recheck failed" if !self.requests.is_empty() => Err(LinkError::Unknown(
+                "USB interface could not be rechecked".into(),
+            )),
             _ => Ok(Link::fixture()),
         }
     }
 
     fn interface_mac(&mut self, _link: &Link) -> Result<String, Box<dyn Error>> {
-        Ok("aa:bb:cc:dd:ee:ff".into())
+        match self.link {
+            "host MAC unavailable" => Err("Host MAC unavailable".into()),
+            "host MAC malformed" => Ok("aa:bb:cc:dd:ee".into()),
+            _ => Ok("aa:bb:cc:dd:ee:ff".into()),
+        }
     }
 
     fn get(&mut self, link: &Link, path: &str, limit: usize) -> Result<Vec<u8>, Box<dyn Error>> {
@@ -271,11 +278,19 @@ impl UsbProbe for Wire {
         match path {
             "/api/transport" => {
                 assert_eq!(limit, 4096);
-                Ok(self.transport.to_vec())
+                if self.link == "Bar unreachable" {
+                    Err("Bar request timed out".into())
+                } else {
+                    Ok(self.transport.to_vec())
+                }
             }
             "/api/status/device" => {
                 assert_eq!(limit, 4096);
-                Ok(format!(r#"{{"usb_mac":"{}"}}"#, self.mac).into_bytes())
+                if self.link == "device reply malformed" {
+                    Ok(br#"{"usb_mac":"#.to_vec())
+                } else {
+                    Ok(format!(r#"{{"usb_mac":"{}"}}"#, self.mac).into_bytes())
+                }
             }
             "/api/apps/list" => {
                 assert_eq!(limit, INVENTORY_LIMIT);
@@ -343,7 +358,10 @@ fn doctor_verified_source_setup_with_late_inbound_observation() {
         &mut usb,
         0,
         &[
-            "INFO Invoked companion: Build",
+            &format!(
+                "INFO Invoked companion: Build {} at {BIN}",
+                env!("CARGO_PKG_VERSION")
+            ),
             "PASS Automatic start: GUI job PID 77",
             "PASS Companion process: Matching service PID(s): 77",
             "PASS USB listener: GUI listener",
@@ -651,6 +669,45 @@ fn doctor_blocks_dependent_gets_after_usb_failure_or_uncertainty() {
 }
 
 #[test]
+fn doctor_skips_dependent_requests_after_identity_query_or_recheck_errors() {
+    for (link, request_count, evidence) in [
+        ("Bar unreachable", 1, "Bar request timed out"),
+        (
+            "device reply malformed",
+            2,
+            "invalid response for /api/status/device",
+        ),
+        ("host MAC unavailable", 2, "Host MAC unavailable"),
+        ("host MAC malformed", 2, "invalid MAC address"),
+        ("recheck failed", 2, "USB interface could not be rechecked"),
+    ] {
+        let mut host = Os::default();
+        let mut usb = Wire {
+            link,
+            ..Wire::default()
+        };
+        verify(
+            &mut host,
+            &mut usb,
+            2,
+            &[
+                "UNKNOWN USB identity:",
+                evidence,
+                "Reseat the USB data cable and rerun.",
+                "UNKNOWN Bar app:",
+                "UNKNOWN Firmware API:",
+                "UNKNOWN Inbound TCP:",
+            ],
+        );
+        assert_eq!(
+            usb.requests,
+            ["/api/transport", "/api/status/device"][..request_count]
+        );
+        assert!(host.observation_times.is_empty());
+    }
+}
+
+#[test]
 fn doctor_distinguishes_app_absence_from_bad_or_oversized_inventory() {
     for (inventory, status, evidence) in [
         (
@@ -660,6 +717,11 @@ fn doctor_distinguishes_app_absence_from_bad_or_oversized_inventory() {
         ),
         (None, 2, "UNKNOWN Bar app:"),
         (Some(br#"{"apps":[{}]}"#.to_vec()), 2, "UNKNOWN Bar app:"),
+        (
+            Some(format!(r#"{{"apps":[{{"id":"{APP}"}},{{"id":"{APP}"}}]}}"#).into_bytes()),
+            2,
+            "UNKNOWN Bar app:",
+        ),
         (Some(br#"{"apps":["#.to_vec()), 2, "UNKNOWN Bar app:"),
         (Some(vec![b' '; INVENTORY_LIMIT + 1]), 2, "UNKNOWN Bar app:"),
     ] {
@@ -878,6 +940,19 @@ fn doctor_ignores_ipv6_wildcards_when_attributing_the_ipv4_listener() {
         &mut Wire::default(),
         0,
         &["PASS USB listener: GUI listener"],
+    );
+}
+
+#[test]
+fn doctor_reads_macos_arguments_for_a_live_process() {
+    let mut host = SystemHost(Instant::now());
+    let args = host.arguments(std::process::id()).unwrap();
+    let expected: Vec<_> = std::env::args().collect();
+
+    assert_eq!(args.len(), expected.len());
+    assert!(
+        args == expected,
+        "macOS argument parsing did not reproduce argv"
     );
 }
 
