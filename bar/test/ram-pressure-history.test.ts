@@ -56,11 +56,15 @@ function capture(tiles: XpmBitmapElement[]): Buffer {
 }
 
 test("RAM pressure history is selected per slot and survives regrouping", () => {
-  const settings = normalizeSettings({
-    page_1: { slot_2: "ram", slot_3: RAM_PRESSURE_HISTORY }, rotation: { mode: "pairs" },
-  });
-  expect(settings.pages[0].slots).toEqual(["cpu", "ram", RAM_PRESSURE_HISTORY]);
-  expect(rotationPages(settings).flatMap((page) => page.slots)).toContain(RAM_PRESSURE_HISTORY);
+  for (const mode of ["pairs", "single"]) {
+    const settings = normalizeSettings({
+      page_1: { slot_2: "ram", slot_3: RAM_PRESSURE_HISTORY }, rotation: { mode },
+    });
+    expect(settings.pages[0].slots).toEqual(["cpu", "ram", RAM_PRESSURE_HISTORY]);
+    const slots = rotationPages(settings).flatMap((page) => page.slots);
+    expect(slots).toContain("ram");
+    expect(slots).toContain(RAM_PRESSURE_HISTORY);
+  }
   expect(normalizeSettings().pages[0].slots).toEqual(["cpu", "gpu", "ram"]);
   expect(normalizeSettings({ page_1: { slot_3: RAM_PRESSURE_HISTORY }, ram: { source: "pressure" } })
     .pages[0].slots[2]).toBe("pressure");
@@ -102,12 +106,23 @@ test("RAM use and pressure have independent heights, with each core following it
   const samples = frame([1, 2, 4, null, 2, null], {
     used: [0.8, 0.8, 0.8, 0.8, 0.2, null], pressure: [0.3, 0.3, 0.3, 0.3, 0.7, null],
   });
-  const [tile] = renderTiles(samples, { layout: "three", slots: [RAM_PRESSURE_HISTORY] });
+  for (const layout of ["full", "split", "three", "four"] as const) {
+    const [tile] = renderTiles(samples, { layout, slots: [RAM_PRESSURE_HISTORY] });
+    const rows = rgbRows(tile);
+    expect(rows[8].slice(-6)).toEqual(["#96969E", "#96969E", "#96969E", "#96969E", "#000000", "#000000"]);
+    expect(rows[9].slice(-6)).toEqual(["#4A4A4E", "#4A4A4E", "#4A4A4E", "#4A4A4E", "#FFB000", "#000000"]);
+    expect(rows[13].slice(-6)).toEqual(["#3DDC84", "#FFB000", "#FF3B30", "#96969E", "#7F5800", "#000000"]);
+    expect(rows[14].slice(-6)).toEqual(["#1E6E42", "#7F5800", "#7F1D18", "#4A4A4E", "#7F5800", "#000000"]);
+  }
+});
+
+test("a missing RAM or pressure sample leaves only its own layer blank", () => {
+  const samples = frame([2, 2], { used: [0.8, null], pressure: [null, 0.3] });
+  const [tile] = renderTiles(samples, { layout: "full", slots: [RAM_PRESSURE_HISTORY] });
   const rows = rgbRows(tile);
-  expect(rows[8].slice(-6)).toEqual(["#96969E", "#96969E", "#96969E", "#96969E", "#000000", "#000000"]);
-  expect(rows[9].slice(-6)).toEqual(["#4A4A4E", "#4A4A4E", "#4A4A4E", "#4A4A4E", "#FFB000", "#000000"]);
-  expect(rows[13].slice(-6)).toEqual(["#3DDC84", "#FFB000", "#FF3B30", "#96969E", "#7F5800", "#000000"]);
-  expect(rows[14].slice(-6)).toEqual(["#1E6E42", "#7F5800", "#7F1D18", "#4A4A4E", "#7F5800", "#000000"]);
+  expect(rows[8].slice(-2)).toEqual(["#96969E", "#000000"]);
+  expect(rows[13].slice(-2)).toEqual(["#4A4A4E", "#FFB000"]);
+  expect(rows[15].slice(-2)).toEqual(["#4A4A4E", "#7F5800"]);
 });
 
 test("the RAM number always uses the plain RAM tile's color, with or without the corner reading", () => {

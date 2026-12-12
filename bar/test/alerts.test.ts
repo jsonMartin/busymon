@@ -79,6 +79,22 @@ test("reserves off-page CPU at step 1 before optional series and keeps RAM press
   }
 });
 
+test("reserves off-page critical pressure at the metric cap and deduplicates it for RAM", () => {
+  const coreIds = Array.from({ length: MAX_IDS }, (_, i) => `cpu.${i}`);
+  const cat = catalogue(1, [MEMORY_PRESSURE_LEVEL, "mem.used"]);
+  const feed = new SampleWindow();
+  feed.acceptCatalogue({ ...cat, metrics: [...cat.metrics, ...coreIds.map((id, i) => ({
+    id, name: "system.cpu.utilization", unit: "1", attrs: { "cpu.logical_number": i },
+  }))] });
+  feed.configurePages([{ layout: "full", slots: ["cores"] }], "used", MEMORY_PRESSURE_LEVEL);
+  const requested = new URL(feed.url()).searchParams.get("m")!.split(",");
+  expect(requested).toEqual([MEMORY_PRESSURE_LEVEL, ...coreIds.slice(0, MAX_IDS - 1)]);
+
+  feed.configurePages([{ layout: "split", slots: ["ram", "cores"] }], "used", MEMORY_PRESSURE_LEVEL);
+  const shared = new URL(feed.url()).searchParams.get("m")!.split(",");
+  expect(shared).toEqual([MEMORY_PRESSURE_LEVEL, "mem.used", ...coreIds.slice(0, MAX_IDS - 2)]);
+});
+
 test("the controlled timeline emits only at seconds 7 and 20", () => {
   const { at, evaluator } = fixture();
   const disabled = fixture({ ...cpuRule, enabled: false });

@@ -21,6 +21,10 @@ test("firmware settings keep upgrade-safe defaults and expose both metrics and o
     .toEqual(normalizeSettings().alerts);
   expect(fields.metric.options.map(({ value }) => value)).toEqual(["cpu", "mem.pressure.level"]);
   expect(fields.output.options.map(({ value }) => value)).toEqual(["led", "chime"]);
+  expect(fields.threshold).toMatchObject({ type: "integer", min: 1, max: 99 });
+  expect(fields.sustain).toMatchObject({ type: "integer", min: 1, max: 600 });
+  expect(fields.cooldown).toMatchObject({ type: "integer", min: 1, max: 600 });
+  expect(schema.fields.alerts.description).toContain("Restart BusyMon");
 });
 
 function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" = "full") {
@@ -547,6 +551,27 @@ test("off-page critical pressure draws the labeled pulse and plays one chime at 
     app.back();
     await app.closed;
     expect(app.outputs).toEqual(["pulse", "play", "clear"]);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test("a restarted alert session waits for a fresh clear while the selected metric stays high", async () => {
+  const app = alertApp({ output: "chime" });
+  try {
+    await app.advance(0, 1, 0.95);
+    await import("../src/main?alert-session-high");
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    await app.advance(2_000, 3, 0.95);
+    expect(app.outputs).toEqual([]);
+
+    await app.advance(3_000, 4, 0.9);
+    await app.advance(4_000, 5, 0.95);
+    expect(app.outputs).toEqual([]);
+    await app.advance(5_000, 6, 0.95);
+    expect(app.pulses).toEqual([expectedPulse]);
+    expect(app.audio).toEqual([chimeRequest]);
   } finally {
     await app.dispose();
   }
