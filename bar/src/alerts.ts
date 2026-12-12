@@ -10,6 +10,15 @@ export type AlertEvent = Readonly<{
 }>;
 
 type Cursor = Pick<AlertSample, "epoch" | "last">;
+type Cue = { event: AlertEvent; deadline?: ReturnType<typeof setTimeout> };
+const OUTPUT_DEADLINE_MS = 3_000;
+
+function closeOutputWindow(cue: Cue | undefined): boolean {
+  if (cue?.deadline === undefined) return false;
+  clearTimeout(cue.deadline);
+  cue.deadline = undefined;
+  return true;
+}
 
 function isHigh(rule: AlertSettings, value: number | null | undefined): boolean | undefined {
   if (rule.metric === "cpu") {
@@ -25,8 +34,8 @@ export class AlertEvaluator {
   private seen: Cursor | undefined;
   private armed = false;
   private firstHigh: number | undefined;
-  private readonly pending: AlertEvent[] = [];
-  private inFlight: AlertEvent | undefined;
+  private pending: Cue | undefined;
+  private inFlight: Cue | undefined;
   private cooldown: { epoch: number; until: number } | undefined;
 
   private rule: AlertSettings;
@@ -42,15 +51,25 @@ export class AlertEvaluator {
       return false;
     }
     this.rule = rule;
-    this.interrupt();
-    this.inFlight = undefined;
+    this.cancel();
     this.cooldown = undefined;
     return true;
   }
 
   interrupt(): void {
     this.disarm();
-    this.pending.length = 0;
+    this.discardPending();
+  }
+
+  cancel(): void {
+    this.interrupt();
+    closeOutputWindow(this.inFlight);
+    this.inFlight = undefined;
+  }
+
+  discardPending(): void {
+    if (this.pending !== this.inFlight) closeOutputWindow(this.pending);
+    this.pending = undefined;
   }
 
   private disarm(): void {
@@ -59,26 +78,28 @@ export class AlertEvaluator {
   }
 
   get pendingCue(): AlertEvent | undefined {
-    return this.pending[0];
+    return this.pending?.event;
   }
 
   get needsCueGap(): boolean {
     // Otherwise a new cue still needs a clear and two highs on separate one-second polls.
-    return this.armed || this.pending.length > 0;
+    return this.armed || this.pending !== undefined;
   }
 
   setCueInFlight(event: AlertEvent | undefined): void {
-    this.inFlight = event;
+    this.inFlight = event && this.pending?.event === event ? this.pending : undefined;
   }
 
+  // A visible blink starts cooldown even if its chime is no longer eligible.
   cueStarted(event: AlertEvent): boolean {
-    if (this.pendingCue !== event && this.inFlight !== event) return false;
-    if (this.pendingCue === event) this.pending.shift();
+    const cue = this.inFlight?.event === event ? this.inFlight : this.pending;
+    if (cue?.event !== event) return false;
+    if (this.pending === cue) this.pending = undefined;
     const until = event.last + this.rule.cooldown;
     if (this.seen?.epoch === event.epoch && this.seen.last < until) {
       this.cooldown = { epoch: event.epoch, until };
     }
-    return true;
+    return closeOutputWindow(cue);
   }
 
   evaluate({ epoch, last, age, cur, columns, rows }: AlertSample): AlertEvent | undefined {
@@ -97,17 +118,20 @@ export class AlertEvaluator {
     const value = column === undefined ? undefined : cur[column];
     const high = isHigh(this.rule, value);
     const fresh = age !== null && age < STALE_MS && high !== undefined;
-    if (!fresh || (sameEpoch && last < previous.last)) this.disarm();
+    if (!fresh || (sameEpoch && last < previous.last)) this.interrupt();
     if (sameEpoch && last <= previous.last) return;
     this.seen = { epoch, last };
     if (!fresh || value == null || column === undefined) return;
 
     if (sameEpoch && last !== previous.last + 1) {
-      const bridged = last === previous.last + 2 && this.firstHigh !== undefined && high &&
+      const bridged = last === previous.last + 2 && high &&
         rows.some((row) => row[0] === last - 1 && isHigh(this.rule, row[column + 1]) === true);
-      if (!bridged) this.disarm();
+      if (!bridged) this.interrupt();
+      else if (this.firstHigh === undefined) this.disarm();
     }
     if (!high) {
+      this.discardPending();
+      closeOutputWindow(this.inFlight);
       this.armed = true;
       this.firstHigh = undefined;
       return;
@@ -115,7 +139,7 @@ export class AlertEvaluator {
     if (!this.armed) return;
     if (this.firstHigh === undefined) {
       // A slow draw reserves cooldown only through its cursor deadline, even across a poll interruption.
-      const latest = this.pending[this.pending.length - 1] ?? this.inFlight;
+      const latest = this.inFlight?.event;
       if (this.cooldown || (latest?.epoch === epoch && last < latest.last + this.rule.cooldown)) {
         this.disarm();
         return;
@@ -125,7 +149,14 @@ export class AlertEvaluator {
     }
     if (last - this.firstHigh < this.rule.sustain) return;
     const event = { metric: this.rule.metric, value, epoch, last };
-    this.pending.push(event);
+    this.discardPending();
+    const cue: Cue = { event };
+    // Firmware timers keep running through wall-clock changes.
+    cue.deadline = setTimeout(() => {
+      cue.deadline = undefined;
+      if (this.pending === cue) this.pending = undefined;
+    }, OUTPUT_DEADLINE_MS);
+    this.pending = cue;
     this.disarm();
     return event;
   }
