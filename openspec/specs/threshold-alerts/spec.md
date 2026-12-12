@@ -74,6 +74,11 @@ BusyMon SHALL emit one local cue per qualifying fresh crossing, subject to susta
 - **WHEN** the Bar sends a blink at cursor 8 with six seconds of cooldown, the companion restarts before cursor 14 and the first sample in the new epoch is a fresh clear at cursor 1
 - **THEN** BusyMon SHALL count six seconds from cursor 1 regardless of when the display acknowledges the blink. The clear silences any unplayed chime. A crossing starting before cursor 7 stays suppressed. A new crossing starting at cursor 7 can qualify after a fresh clear. If the display rejects the draw, BusyMon SHALL release the reserved cooldown.
 
+#### Scenario: The display rejects a blink after a new crossing starts
+
+- **WHEN** a fresh clear and a new high arrive during a blink's reserved cooldown while the draw is still awaiting a reply, with or without a companion restart
+- **THEN** BusyMon SHALL keep the first high and count sustain from its cursor if the display explicitly rejects the blink. If the crossing has already qualified, its original confirmation starts the three-second output deadline. A clear, stale reading or interruption still discards waiting output. A successful draw or an uncertain outcome such as a timeout suppresses the crossing that started during cooldown.
+
 #### Scenario: Short excursion clears
 
 - **WHEN** 80% at second 0, 95% at seconds 1–2, 90% at second 3

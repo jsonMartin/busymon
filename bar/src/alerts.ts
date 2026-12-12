@@ -35,7 +35,7 @@ export class AlertEvaluator {
   private armed = false;
   private firstHigh: number | undefined;
   private pending: Cue | undefined;
-  private inFlight: Cue | undefined;
+  private inFlight: (Cue & { blocksCrossing?: boolean }) | undefined;
   private cooldown: { epoch: number; until: number } | undefined;
 
   private rule: AlertSettings;
@@ -78,7 +78,7 @@ export class AlertEvaluator {
   }
 
   get pendingCue(): AlertEvent | undefined {
-    return this.pending?.event;
+    return this.inFlight?.blocksCrossing ? undefined : this.pending?.event;
   }
 
   get needsCueGap(): boolean {
@@ -108,6 +108,7 @@ export class AlertEvaluator {
     const cue = this.inFlight;
     if (cue?.event !== event) return false;
     this.inFlight = undefined;
+    if (cue.blocksCrossing) this.interrupt();
     if (this.pending === cue) this.pending = undefined;
     return closeOutputWindow(cue);
   }
@@ -142,16 +143,19 @@ export class AlertEvaluator {
     if (!high) {
       this.discardPending();
       closeOutputWindow(this.inFlight);
+      if (this.inFlight) this.inFlight.blocksCrossing = false;
       this.armed = true;
       this.firstHigh = undefined;
       return;
     }
     if (!this.armed) return;
     if (this.firstHigh === undefined) {
-      if (this.cooldown) {
+      if (this.cooldown && !this.inFlight) {
         this.disarm();
         return;
       }
+      // A rejected draw releases its reservation. Keep counting sustain, but withhold output until it settles.
+      if (this.inFlight && this.cooldown) this.inFlight.blocksCrossing = true;
       this.firstHigh = last;
       return;
     }
@@ -166,6 +170,6 @@ export class AlertEvaluator {
     }, OUTPUT_DEADLINE_MS);
     this.pending = cue;
     this.disarm();
-    return event;
+    return this.pendingCue;
   }
 }

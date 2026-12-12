@@ -308,6 +308,28 @@ test("a rejected blink releases its reserved cooldown after a restart", () => {
   expect(at(3, 0.95, [], 0, 2)?.last).toBe(3);
 });
 
+test.each(["rejected", "accepted", "cleared", "stale", "interrupted"])(
+  "a crossing confirmed during a reserved cooldown stays conditional (%s)", (outcome) => {
+    const { at, evaluator } = fixture({ ...cpuRule, sustain: 1, cooldown: 3 });
+    at(1, 0.8);
+    at(2, 0.95);
+    const first = at(3, 0.95)!;
+    evaluator.setCueInFlight(first);
+    at(4, 0.8);
+    at(5, 0.95);
+    // Cooldown expires at 6, but the crossing started at 5.
+    expect(at(6, 0.97)).toBeUndefined();
+    expect(evaluator.pendingCue).toBeUndefined();
+    if (outcome === "accepted") expect(evaluator.cueStarted(first)).toBe(false);
+    if (outcome === "cleared") at(7, 0.8);
+    if (outcome === "stale") at(7, 0.97, [], 3_000);
+    if (outcome === "interrupted") evaluator.interrupt();
+    evaluator.setCueInFlight(undefined);
+    expect(evaluator.pendingCue).toEqual(outcome === "rejected"
+      ? { metric: "cpu", epoch: 1, last: 6, value: 0.97 } : undefined);
+  },
+);
+
 test("only the same reply's valid intervening high bridges one missed poll", () => {
   for (const [rows, expected] of [[[[6, 0.95]], 8], [[], undefined], [[[6, 0.9]], undefined]] as const) {
     const { at } = fixture();

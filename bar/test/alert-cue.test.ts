@@ -322,6 +322,53 @@ test("a rejected alert draw cannot retry after the reading clears", async () => 
   }
 });
 
+test.each([false, true])("a late draw rejection preserves the next first high (restart %j)", async (restart) => {
+  const app = alertApp({ output: "chime", cooldown: 6 });
+  const draw = Promise.withResolvers<Response>();
+  try {
+    await import(`../src/main?rejected-after-high-${restart}`);
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    app.holdDraw(draw.promise);
+    await app.advance(2_000, 3, 0.95);
+    if (restart) app.setEpoch(2);
+    const clear = restart ? 1 : 4;
+    await app.advance(3_000, clear, 0.8);
+    await app.advance(4_000, clear + 1, 0.95);
+    draw.resolve(Response.json({ error: "Draw conflict" }, { status: 409 }));
+    await Bun.sleep(0);
+    expect(app.outputs).toEqual(["clear"]);
+    await app.advance(5_000, clear + 2, 0.95);
+    expect(app.outputs).toEqual(["clear", "pulse", "play"]);
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Draw conflict"]);
+  } finally {
+    draw.resolve(Response.json({ result: "OK" }));
+    await app.dispose();
+  }
+});
+
+test("a lost display reply still suppresses a crossing that started during cooldown", async () => {
+  const app = alertApp({ output: "chime", cooldown: 6 });
+  const ack = Promise.withResolvers<void>();
+  try {
+    await import("../src/main?lost-reply-during-crossing");
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    app.holdDrawAck(ack.promise);
+    await app.advance(2_000, 3, 0.95);
+    await app.advance(3_000, 4, 0.8);
+    await app.advance(4_000, 5, 0.95);
+    ack.reject(new Error("Connection lost"));
+    await Bun.sleep(0);
+    await app.advance(5_000, 6, 0.95);
+    expect(app.outputs).toEqual(["pulse", "clear"]);
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Connection lost"]);
+  } finally {
+    ack.resolve();
+    await app.dispose();
+  }
+});
+
 test("an already-empty display lets a failed draw recover and short Back finish", async () => {
   const app = alertApp();
   try {
