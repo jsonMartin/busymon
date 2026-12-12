@@ -69,6 +69,11 @@ BusyMon SHALL emit one local cue per qualifying fresh crossing, subject to susta
 - **WHEN** the cursor advances across a same-epoch gap, or a new epoch begins while cooldown is active
 - **THEN** Same-epoch cursor advancement counts toward cooldown across the gap. A new epoch starts the full configured cooldown again at its first sample cursor if the last observed cursor in the previous epoch had yet to expire it. The rule requires a fresh current clear in the new epoch. Cooldown that had already expired stays expired.
 
+#### Scenario: The companion restarts during a blink
+
+- **WHEN** the Bar sends a blink at cursor 8 with six seconds of cooldown, the companion restarts before cursor 14 and the first sample in the new epoch is a fresh clear at cursor 1
+- **THEN** BusyMon SHALL count six seconds from cursor 1 regardless of when the display acknowledges the blink. The clear silences any unplayed chime. A crossing starting before cursor 7 stays suppressed. A new crossing starting at cursor 7 can qualify after a fresh clear. If the display rejects the draw, BusyMon SHALL release the reserved cooldown.
+
 #### Scenario: Short excursion clears
 
 - **WHEN** 80% at second 0, 95% at seconds 1–2, 90% at second 3

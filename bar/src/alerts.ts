@@ -64,7 +64,7 @@ export class AlertEvaluator {
   cancel(): void {
     this.interrupt();
     closeOutputWindow(this.inFlight);
-    this.inFlight = undefined;
+    this.setCueInFlight(undefined);
   }
 
   discardPending(): void {
@@ -87,18 +87,28 @@ export class AlertEvaluator {
   }
 
   setCueInFlight(event: AlertEvent | undefined): void {
-    this.inFlight = event && this.pending?.event === event ? this.pending : undefined;
-  }
-
-  // A visible blink starts cooldown even if its chime is no longer eligible.
-  cueStarted(event: AlertEvent): boolean {
-    const cue = this.inFlight?.event === event ? this.inFlight : this.pending;
-    if (cue?.event !== event) return false;
-    if (this.pending === cue) this.pending = undefined;
+    if (!event) {
+      // A rejected or cancelled draw releases its reservation. Acknowledgement already detached it.
+      if (this.inFlight) this.cooldown = undefined;
+      this.inFlight = undefined;
+      return;
+    }
+    if (this.pending?.event !== event) return;
+    this.inFlight = this.pending;
+    // Reserve at dispatch so cursor advances and restarts count even while the display is busy.
     const until = event.last + this.rule.cooldown;
     if (this.seen?.epoch === event.epoch && this.seen.last < until) {
       this.cooldown = { epoch: event.epoch, until };
     }
+  }
+
+  // The reservation may have moved to a new epoch or expired while the display was drawing.
+  cueStarted(event: AlertEvent): boolean {
+    if (!this.inFlight) this.setCueInFlight(event);
+    const cue = this.inFlight;
+    if (cue?.event !== event) return false;
+    this.inFlight = undefined;
+    if (this.pending === cue) this.pending = undefined;
     return closeOutputWindow(cue);
   }
 
@@ -138,9 +148,7 @@ export class AlertEvaluator {
     }
     if (!this.armed) return;
     if (this.firstHigh === undefined) {
-      // A slow draw reserves cooldown only through its cursor deadline, even across a poll interruption.
-      const latest = this.inFlight?.event;
-      if (this.cooldown || (latest?.epoch === epoch && last < latest.last + this.rule.cooldown)) {
+      if (this.cooldown) {
         this.disarm();
         return;
       }
