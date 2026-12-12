@@ -180,6 +180,26 @@ test("a queued cue cannot carry an already expired cooldown into a new epoch", (
   expect(at(3, 0.98, [], 0, 2)?.last).toBe(3);
 });
 
+test("pending draws use the latest confirming cursor for cooldown and drain in order", () => {
+  const { at, evaluator } = fixture({ ...cpuRule, sustain: 1, cooldown: 2 });
+  const crossing = (start: number) => {
+    at(start, 0.8);
+    at(start + 1, 0.95);
+    return at(start + 2, 0.95);
+  };
+  const first = crossing(1)!;
+  evaluator.setCueInFlight(first);
+  const second = crossing(4)!;
+  const third = crossing(7)!;
+  expect([first?.last, second?.last, third?.last]).toEqual([3, 6, 9]);
+  for (const event of [first, second, third]) {
+    expect(evaluator.pendingCue).toBe(event);
+    expect(evaluator.cueStarted(event)).toBe(true);
+    evaluator.setCueInFlight(undefined);
+  }
+  expect(evaluator.pendingCue).toBeUndefined();
+});
+
 test("a dispatched cue reserves its epoch through a feed interruption and commits cooldown on acknowledgement", () => {
   const { at, evaluator } = fixture({ ...cpuRule, sustain: 1 });
   at(1, 0.8);

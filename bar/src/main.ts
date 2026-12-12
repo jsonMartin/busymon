@@ -17,6 +17,7 @@ const WELCOME_MS = 3_000;
 const TOAST_MS = 1_500;
 const ALERT_CUE_SECONDS = 2;
 const ALERT_CUE_MS = ALERT_CUE_SECONDS * 1_000;
+const ALERT_GAP_MS = 250;
 // Allow 2 s of cue time after acknowledgement plus the SDK's configured 3 s timeout for earlier pixels.
 const ALERT_BACKSTOP_SECONDS = 3 + ALERT_CUE_SECONDS;
 const ALERT_CHIME = "sounds/threshold-chime.snd";
@@ -144,7 +145,8 @@ function main(): void {
     }
     const revision = alertRevision;
     const rule = settings.alerts;
-    const event = demo ? undefined : alerts?.pendingCue;
+    // Restore the page between identical pulses so a queued crossing gets its own blink.
+    const event = demo || displayed?.layout === "alert" ? undefined : alerts?.pendingCue;
     const pulse = event
       ? { ...renderMessage(event.metric === "cpu" ? ["CPU HIGH", `LIMIT ${rule.threshold}%`]
         : ["MEM PRESSURE", "CRITICAL"]), timeout: ALERT_BACKSTOP_SECONDS }
@@ -177,8 +179,10 @@ function main(): void {
       await device.DisplayDraw({ application_name, priority: 50, elements });
       if (event && !stopped && revision === alertRevision) {
         alerts?.cueStarted(event);
-        startCue();
+        holdAlertFrame(ALERT_CUE_MS);
         if (rule.output === "chime") void playChime().catch(report);
+      } else if (!stopped && previous === "alert" && revision === alertRevision && alerts?.needsCueGap) {
+        holdAlertFrame(ALERT_GAP_MS);
       }
     } finally {
       if (event) alerts?.setCueInFlight(undefined);
@@ -189,7 +193,7 @@ function main(): void {
     displayed = { layout, tiles: tiles.map(({ data }) => data) };
   }
 
-  function startCue(): void {
+  function holdAlertFrame(duration: number): void {
     const expire = () => {
       if (cue !== active) return;
       cue = undefined;
@@ -197,9 +201,9 @@ function main(): void {
       redraw();
     };
     const active: AlertCue = {
-      timer: setTimeout(expire, ALERT_CUE_MS),
+      timer: setTimeout(expire, duration),
       // An independent timer releases the display if the redraw timer is dropped.
-      fallback: setInterval(expire, ALERT_CUE_MS + 250),
+      fallback: setInterval(expire, duration + 250),
     };
     cue = active;
   }
@@ -349,7 +353,8 @@ function main(): void {
             evaluator.evaluate(sample);
           }))) {
             freshAt = samples.sampleTime!;
-            if (now - freshAt < STALE_MS) {
+            // Only an active alert rule needs the display to follow the alert freshness window.
+            if (now - freshAt < (evaluator ? STALE_MS : LATE_MS)) {
               sampleErrors.clear();
               liveSeen = true;
               demo = undefined;

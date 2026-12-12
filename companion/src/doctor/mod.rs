@@ -199,8 +199,14 @@ fn app_and_versions(
             Verdict::Pass,
             format!(
                 "BusyMon installed, version {}, minimum API {}",
-                app.version.as_deref().unwrap_or("unknown"),
-                app.api_version.as_deref().unwrap_or("unknown")
+                app.version
+                    .as_deref()
+                    .filter(|value| version(value).is_some())
+                    .unwrap_or("unknown"),
+                app.api_version
+                    .as_deref()
+                    .filter(|value| version(value).is_some())
+                    .unwrap_or("unknown")
             ),
             "",
         ),
