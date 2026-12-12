@@ -30,7 +30,9 @@ BusyMon has nine pages. Each page has a layout and a widget for each slot in tha
 | Four columns | 4 | The most widgets with graphs |
 | 2 x 2 grid | 4 | Four readings with current-value meters |
 
-![The five layouts, each shown on the Bar's display, and the eleven widgets](media/feature-layouts.png)
+![Centered three- and four-column pages above full-width RAM pressure history, a split CPU and GPU page and a 2 x 2 grid](media/feature-layouts.png)
+
+These examples use simulated readings. Three- and four-column pages center the tiles with two pixels between them. The full-width example uses the optional RAM pressure history widget.
 
 A 2 x 2 grid holds single-reading widgets. If a grid page contains a widget with more than one series (network, SSD, temperatures, fans, per-core CPU or power split), BusyMon shows that page as four columns instead.
 
