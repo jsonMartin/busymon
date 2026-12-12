@@ -208,11 +208,13 @@ function main(): void {
     if (!elements.length) return;
     const oldCount = displayed?.tiles.length ?? 0;
     const clearOverlay = displayed?.overlay && !overlay;
+    let rejected = false;
     if (event) alerts?.setCueInFlight(event);
     try {
       const frame = { application_name, priority: 50, elements };
       if (event) {
         await deviceRequest("display/draw", "POST", frame, async (response) => {
+          rejected = response.status >= 400 && response.status < 500 && response.status !== 408;
           const body = await response.json().catch(() => undefined) as { error?: string } | undefined;
           throw new Error(body?.error || `Alert draw HTTP ${response.status}`);
         });
@@ -227,8 +229,8 @@ function main(): void {
         holdAlertFrame(ALERT_GAP_MS);
       }
     } catch (error) {
-      // A client timeout can follow visible pixels. Keep cooldown without playing audio.
-      if (event && error instanceof Error && error.name === "AbortError") alerts?.cueStarted(event);
+      // A lost reply can follow visible pixels. Only a definite rejection releases cooldown.
+      if (event && !rejected) alerts?.cueStarted(event);
       throw error;
     } finally {
       if (event) alerts?.setCueInFlight(undefined);
