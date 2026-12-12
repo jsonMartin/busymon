@@ -629,7 +629,7 @@ const DEMO_BADGE_WIDTH = 17;
 function demoOverlay(): XpmBitmapElement {
   const bitmap = {
     width: DEMO_BADGE_WIDTH, height: 7,
-    pixels: new Uint8Array(DEMO_BADGE_WIDTH * 7).fill(BLACK), colors: [". c #000000", "* c #FFB000"],
+    pixels: new Uint8Array(DEMO_BADGE_WIDTH * 7).fill(".".charCodeAt(0)), colors: [". c #FFB000", "* c #000000"],
   };
   paintCenteredText(bitmap, "DEMO", "*", 1);
   // A low z-index can put the badge behind newly added grid tiles after a page change.

@@ -460,7 +460,8 @@ test("DEMO advances during a stalled poll and every draw carries the approved ba
         const overlay = elements.filter((element) => element.id === "demo");
         expect(overlay).toHaveLength(1);
         expect(overlay[0]).toMatchObject({ x: 0, y: 9, z_index: 50 });
-        expect(overlay[0].data.split("\n").slice(-7)).toEqual([
+        expect(overlay[0].data.split("\n").slice(2)).toEqual([
+          ". c #FFB000", "* c #000000",
           ".................", ".**..***.*.*..*..", ".*.*.*...***.*.*.", ".*.*.**..***.*.*.",
           ".*.*.*...*.*.*.*.", ".**..***.*.*..*..", ".................",
         ]);
