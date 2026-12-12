@@ -22,10 +22,10 @@
 </p>
 
 <p align="center">
-  <img alt="The BusyMon display shows CPU, GPU and RAM readings above three colored history graphs" src="docs/media/feature-live.png" width="860">
+  <img alt="BusyMon 1.1.0 shows CPU at 78%, GPU at 61% and RAM at 32% above their history graphs" src="docs/media/feature-live.png" width="860">
 </p>
 
-<p align="center"><sub>The default three-column page with simulated readings. <a href="docs/media/tour.gif">Watch the BusyMon tour.</a></sub></p>
+<p align="center"><sub>The default three-column page with simulated readings. <a href="docs/media/tour.gif">Watch the 30-second tour of RAM pressure history, alerts, layouts and the setup check.</a></sub></p>
 
 > [!IMPORTANT]
 > **macOS on Apple Silicon is the only fully tested and supported platform. Linux and Windows support is coming soon and has not been fully tested yet.**
@@ -90,22 +90,22 @@ To install by hand, run `cargo install --git https://github.com/jsonMartin/busym
 
 - **A glance, not a window.** Your Mac's load sits on your desk in color, with no menu bar clutter and nothing to bring to the front.
 - **Color that means something.** CPU and GPU readings run from green through amber to red as the Mac works harder, and each graph column takes the color of its own reading.
-- **Eleven widgets, nine pages, your layout.** CPU, per-core CPU, GPU, RAM, memory pressure, power, power split, SSD, temperatures, fans and network.
+- **Make each page your own.** Put CPU and GPU side by side, or give RAM pressure history the full display to see when memory came under strain.
 - **Made for the Bar's controls.** Turn the dial to change pages, and press Start to turn rotation off or on.
 - **Private by design.** Readings travel over the Bar's USB link, and BusyMon sends no data to the internet.
 
 <table>
   <tr>
-    <td width="50%"><img alt="Default CPU, GPU and RAM tiles with simulated readings and history graphs" src="docs/media/feature-live.png"></td>
-    <td width="50%"><img alt="Green means calm, red means busy: CPU and GPU color follows utilization, from green through amber to red" src="docs/media/feature-colors.png"></td>
+    <td width="50%"><img alt="Centered CPU, GPU and RAM tiles with separate history graphs and two pixels between tiles" src="docs/media/feature-live.png"></td>
+    <td width="50%"><img alt="The default gradient stays green through 30%, reaches amber at 50% and red at 85%" src="docs/media/feature-colors.png"></td>
   </tr>
   <tr>
-    <td width="50%"><img alt="Your thresholds, your colors: your own low, mid and high colors and the levels where they start" src="docs/media/feature-thresholds.png"></td>
-    <td width="50%"><img alt="Build your own custom layouts: full width, split, three columns, four columns and a 2 x 2 grid, and the eleven widgets" src="docs/media/feature-layouts.png"></td>
+    <td width="50%"><img alt="Custom CPU and GPU colors stay cyan through 20%, turn violet at 40% and pink at 60%" src="docs/media/feature-thresholds.png"></td>
+    <td width="50%"><img alt="Centered three- and four-column pages above full-width RAM pressure history, a split page and a 2 x 2 grid" src="docs/media/feature-layouts.png"></td>
   </tr>
 </table>
 
-<p align="center"><sub>Stills from the promo video. The color levels are yours to set. Out of the box they are green up to 30%, amber at 50% and red at 85%.</sub></p>
+<p align="center"><sub>These examples use simulated readings. The top row shows the default colors. The bottom row shows custom CPU and GPU colors and a choice of layouts.</sub></p>
 
 <details>
 <summary><strong>See the 72 by 16 display up close</strong></summary>
@@ -127,7 +127,7 @@ Change BusyMon's settings on the Bar (start BusyMon and select **Setup**) or in 
 | You can change | Choices |
 | --- | --- |
 | Each page's layout | Full width, split, three columns, four columns, or a 2 x 2 grid |
-| Each slot's widget | One of the eleven widgets, or empty |
+| Each slot's widget | Any widget, including RAM pressure history, or empty |
 | Units | Network in bytes or bits per second, temperatures in Celsius or Fahrenheit, units shown or hidden |
 | Colors | Per widget: one fixed color, or your own low, mid and high colors and the levels where they start |
 | Rotation | Every 2 to 60 seconds, by page, by widget pair, or one widget at a time, with any page left out |

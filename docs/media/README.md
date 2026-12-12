@@ -4,14 +4,20 @@ The opening shot of the promo video uses BUSY's product photo of the BUSY Bar.
 
 Every image in the README and docs lives here under a fixed name. To swap one, replace the file and keep the name. Then update the caption and alt text for that image if what it shows has changed.
 
-| File | Used in | What it is now | Swap for |
-| --- | --- | --- | --- |
-| `tour.gif` | README tour link | The final promo video as a GIF: 29.5 seconds, 960 x 540, 12 frames a second. Simulated readings. | A newer cut of the video. See below. |
-| `feature-live.png` | README hero and "Why BusyMon" | Promo still 2 with the panel redrawn from `bar/screenshots/1.png`: CPU, GPU and RAM tiles with full labels. Simulated readings. | Run `tools/render-hero.sh` after `bar/screenshots/1.png` changes |
-| `feature-colors.png` | README, "Why BusyMon" | Promo still 3: color follows utilization, with the 1.0.0 default levels in its legend | A newer still |
-| `feature-thresholds.png` | README, "Why BusyMon" | Promo still 4: custom threshold colors | A newer still |
-| `feature-layouts.png` | README, "Why BusyMon", and the configuration guide | Promo still 5: the five layouts | A newer still |
-| `screens/1.png` to `screens/11.png` | README and the configuration guide | The front screenshots in `bar/screenshots`, enlarged ten times. Screens 1–8 show default pages with simulated Mac readings in the BUSY Bar Emulator. Screens 9 and 10 show the two NO MAC prompts. Screen 11 shows the optional RAM pressure history widget on a custom full-width page with simulated readings. | Regenerate after the screenshots change |
+## BusyMon 1.1.0
+
+The tour and feature images use simulated readings from the BUSY Bar Emulator. The tour uses the app's live display with a synthetic companion feed.
+
+| File | Where it appears | What it shows |
+| --- | --- | --- |
+| `tour.gif` | README tour link | The 30-second tour at 960 × 540 and 12 frames per second. It includes RAM pressure history, an optional CPU alert, layouts and the setup check. |
+| `feature-live.png` | README hero and “Why BusyMon” | The default CPU, GPU and RAM page from `bar/screenshots/1.png` in the opening feature frame. |
+| `feature-colors.png` | README, “Why BusyMon” | The default gradient stays green through 30%, reaches amber at 50% and red at 85%. |
+| `feature-thresholds.png` | README, “Why BusyMon” | Custom CPU and GPU colors stay cyan through 20%, reach violet at 40% and pink at 60%. RAM keeps its default colors. |
+| `feature-layouts.png` | README and configuration guide | Centered three- and four-column pages, full-width RAM pressure history, a split page and a 2 × 2 grid. |
+| `screens/1.png` to `screens/11.png` | README and configuration guide | Screens 1–8 show default pages. Screens 9 and 10 show the NO MAC prompts. Screen 11 shows a custom full-width RAM pressure history page. |
+
+The CPU alert in the tour uses an 85% limit and a two-second sustain. Alerts are off by default. See [Threshold alerts](../configuration.md#threshold-alerts) for the settings.
 
 ## Regenerating the enlarged screenshots
 
