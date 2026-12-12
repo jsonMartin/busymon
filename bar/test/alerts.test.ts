@@ -251,12 +251,40 @@ test("a fresh clear silences a dispatched cue after interruption but preserves i
   expect(at(12, 0.98)?.last).toBe(12);
 });
 
-test("a new epoch's clear silences an old chime without cancelling the new cue", () => {
-  const { at, evaluator, feed, ids } = fixture({ ...cpuRule, sustain: 1, output: "chime" });
+test.each(["before restart", "after the new clear", "after both new highs"])(
+  "a blink acknowledged %s keeps its cooldown across a restart", (when) => {
+    const { at, evaluator, feed, ids } = fixture({ ...cpuRule, sustain: 1, output: "chime" });
+    at(6, 0.8);
+    at(7, 0.95);
+    const cue = at(8, 0.95)!;
+    evaluator.setCueInFlight(cue);
+    const acknowledge = () => {
+      expect(evaluator.cueStarted(cue)).toBe(when === "before restart");
+      evaluator.setCueInFlight(undefined);
+    };
+    if (when === "before restart") acknowledge();
+
+    feed.acceptCatalogue(catalogue(2, ids));
+    at(0, null, [], null, 2);
+    const next = (last: number, value: number) => at(last, value, [], 0, 2);
+    next(1, 0.8);
+    if (when === "after the new clear") acknowledge();
+    expect(next(2, 0.95)).toBeUndefined();
+    expect(next(3, 0.95)).toBeUndefined();
+    if (when === "after both new highs") acknowledge();
+    next(6, 0.8);
+    expect(next(7, 0.95)).toBeUndefined();
+    expect(next(8, 0.95)?.last).toBe(8);
+  },
+);
+
+test("a new epoch's clear silences the old chime without reviving an expired cooldown", () => {
+  const { at, evaluator, feed, ids } = fixture({ ...cpuRule, sustain: 1, cooldown: 2, output: "chime" });
   at(1, 0.8);
   at(2, 0.98);
   const cue = at(3, 0.98)!;
   evaluator.setCueInFlight(cue);
+  at(5, 0.98, [[4, 0.98]]);
 
   feed.acceptCatalogue(catalogue(2, ids));
   at(1, 0.8, [], 0, 2);
@@ -266,6 +294,18 @@ test("a new epoch's clear silences an old chime without cancelling the new cue",
   expect(evaluator.cueStarted(cue)).toBe(false);
   evaluator.setCueInFlight(undefined);
   expect(evaluator.pendingCue).toBe(next);
+});
+
+test("a rejected blink releases its reserved cooldown after a restart", () => {
+  const { at, evaluator, feed, ids } = fixture({ ...cpuRule, sustain: 1 });
+  at(1, 0.8);
+  at(2, 0.95);
+  evaluator.setCueInFlight(at(3, 0.95)!);
+  feed.acceptCatalogue(catalogue(2, ids));
+  at(1, 0.8, [], 0, 2);
+  evaluator.setCueInFlight(undefined);
+  at(2, 0.95, [], 0, 2);
+  expect(at(3, 0.95, [], 0, 2)?.last).toBe(3);
 });
 
 test("only the same reply's valid intervening high bridges one missed poll", () => {
