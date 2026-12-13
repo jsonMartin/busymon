@@ -208,6 +208,7 @@ function main(): void {
     if (!elements.length) return;
     const oldCount = displayed?.tiles.length ?? 0;
     const clearOverlay = displayed?.overlay && !overlay;
+    const nextFrame = { layout, tiles: tiles.map(({ data }) => data), overlay } as const;
     let rejected = false;
     if (event) alerts?.setCueInFlight(event);
     try {
@@ -234,13 +235,16 @@ function main(): void {
         report(error);
         return;
       }
-      // A lost reply can follow visible pixels, so keep the reserved cooldown.
-      if (event) alerts?.cueStarted(event);
+      if (event) {
+        // The blink may be visible. Keep cooldown and restore the page before another pulse.
+        alerts?.cueStarted(event);
+        displayed = nextFrame;
+      }
       throw error;
     } finally {
       if (event) alerts?.setCueInFlight(undefined);
     }
-    displayed = { layout, tiles: tiles.map(({ data }) => data), overlay };
+    displayed = nextFrame;
     if (!stopped && (oldCount > tiles.length || clearOverlay)) {
       const ids: string[] = TILE_IDS.slice(tiles.length, oldCount);
       if (clearOverlay) ids.push(DEMO_OVERLAY.id);
