@@ -971,6 +971,35 @@ test("a chime already rejected before short Back leaves other audio alone", asyn
   }
 });
 
+test.each(["lost reply", "timeout"])("a blink with a %s still needs a page before the next blink", async (failure) => {
+  const app = alertApp({ output: "chime" });
+  const ack = Promise.withResolvers<void>();
+  try {
+    await import(`../src/main?uncertain-pulse-${failure}`);
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    const first = app.displayFrames.length;
+    app.holdDrawAck(failure === "timeout" ? "timeout" : ack.promise);
+    await app.advance(2_000, 3, 0.95);
+    await app.advance(3_000, 4, 0.8);
+    await app.advance(4_000, 5, 0.95);
+    // The request timeout and the second crossing's output deadline use real timers.
+    if (failure === "timeout") await Bun.sleep(2_000);
+    await app.advance(5_000, 6, 0.95);
+    if (failure === "lost reply") ack.reject(new Error("Connection lost"));
+    const deadline = performance.now() + 2_500;
+    while (app.pulses.length < 2 && performance.now() < deadline) await Bun.sleep(10);
+    const frames = app.displayFrames.slice(first);
+    expect(frames.map(({ size }) => size)).toEqual([1, 0, 1, 1]);
+    expect(frames.map(({ tile }) => tile?.timeout)).toEqual([5, undefined, undefined, 5]);
+    expect(frames[3].at - frames[2].at).toBeGreaterThanOrEqual(200);
+    expect(app.outputs).toEqual(["pulse", "clear", "pulse", "play"]);
+  } finally {
+    ack.resolve();
+    await app.dispose();
+  }
+});
+
 test("a rejected widget restoration still separates queued pulses", async () => {
   const app = alertApp();
   const ack = Promise.withResolvers<void>();
