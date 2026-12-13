@@ -219,10 +219,14 @@ fn dispatch(
     let synthetic =
         match args {
             [command] if command == "doctor" => return Ok(doctor()),
+            [flag] if flag == "--version" => {
+                println!("busymon-companion {}", env!("CARGO_PKG_VERSION"));
+                return Ok(0);
+            }
             [] => None,
             [flag, scenario] if flag == "--synthetic" => Some(Synthetic::new(scenario.parse()?)),
             _ => return Err(
-                "Usage: busymon-companion [doctor | --synthetic steady|ramp|missing|mixed-pages]"
+                "Usage: busymon-companion [doctor | --version | --synthetic steady|ramp|missing|mixed-pages]"
                     .into(),
             ),
         };
@@ -264,6 +268,17 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn version_exits_before_doctor_or_the_companion_starts() {
+        let status = dispatch(
+            &["--version".to_string()],
+            || panic!("doctor ran"),
+            |_| panic!("companion started"),
+        )
+        .unwrap();
+        assert_eq!(status, 0);
+    }
 
     #[test]
     fn native_memory_pressure_level_emits_xnu_codes_and_keeps_missing_samples() {
