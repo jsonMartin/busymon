@@ -20,8 +20,9 @@ git -C "$clone" for-each-ref --format='delete %(refname)' refs/tags | git -C "$c
 head_sha="$(git -C "$clone" rev-parse HEAD)"
 version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$clone/companion/Cargo.toml" | head -1)"
 tag="companion-v$version"
-out="$clone/companion/target/companion-release/$tag"
-zip="busymon-companion-v$version-macos-arm64.zip"
+releases="$clone/companion/target/companion-release"
+out="$releases/$tag-adhoc-rehearsal"
+zip="busymon-companion-v$version-macos-arm64-adhoc-rehearsal.zip"
 
 release() { (cd "$clone" && "$script" "$@"); }
 assert_failure() {
@@ -67,7 +68,35 @@ git -C "$clone" tag companion-v0.0.1
 assert_failure "reports 'busymon-companion $version', not 0.0.1" release companion-v0.0.1 "$head_sha"
 printf '%s\n' 'PASS: a tag that disagrees with the built version produces no assets.'
 
+# A cargo stand-in builds a small versioned executable, so these cases need no Rust build.
+mkdir "$test_dir/stub"
+cat > "$test_dir/stub/cargo" <<'STUB'
+#!/bin/bash
+set -euo pipefail
+while [[ "$1" != --target-dir ]]; do shift; done
+out="$2/aarch64-apple-darwin/release"
+mkdir -p "$out"
+printf '<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>%s</string></dict></plist>' \
+  "$STUB_VERSION" > "$out/Info.plist"
+printf '#include <stdio.h>\nconst char note[] = "%s";\nconst unsigned char pad[%s] = {1};\n%s\n' "$STUB_NOTE" "$STUB_PAD" \
+  "int main(void) { puts(\"busymon-companion $STUB_VERSION\"); return pad[0] + note[0] - note[0] - 1; }" > "$out/stub.c"
+/usr/bin/clang -O0 -mmacosx-version-min=15.0 -o "$out/busymon-companion" "$out/stub.c" \
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$out/Info.plist"
+STUB
+chmod +x "$test_dir/stub/cargo"
+stub() { PATH="$test_dir/stub:$PATH" CARGO_TARGET_DIR="$test_dir/stub-target" STUB_VERSION="$version" "$@"; }
+
+STUB_NOTE="$clone/src" STUB_PAD=1 stub assert_failure "The executable contains the build path $clone." release "$tag" "$head_sha"
+printf '%s\n' 'PASS: a build path left in the executable stops the release before signing.'
+# Signing rewrites the executable, so the limit applies to the signed bytes that ship.
+STUB_NOTE=none STUB_PAD=16760000 stub assert_failure 'The signed executable is over the installer limit of 16 MiB.' \
+  release "$tag" "$head_sha"
+printf '%s\n' 'PASS: the size limit applies to the signed executable.'
+[[ -z "$(find "$releases" -mindepth 1 -maxdepth 1 ! -name '.staging.*')" ]]
+printf '%s\n' 'PASS: failed runs leave nothing in the final location.'
+
 release "$tag" "$head_sha" > "$test_dir/release.out"
+[[ ! -e "$releases/$tag" && "$(ls "$out")" != *busymon-companion-v$version-macos-arm64.zip* ]]
 (cd "$out" && /usr/bin/shasum -a 256 -c "$zip.sha256")
 [[ "$(cat "$out/$zip.sha256")" =~ ^[0-9a-f]{64}\ \ "$zip"$ ]]
 [[ "$(/usr/bin/unzip -Z -1 "$out/$zip")" == busymon-companion ]]
@@ -88,25 +117,3 @@ printf '%s\n' 'PASS: the ad-hoc rehearsal produces one signed, versioned, Harden
 
 assert_failure "$out already exists" release "$tag" "$head_sha"
 printf '%s\n' 'PASS: a second run leaves the first assets alone.'
-
-# A cargo stand-in builds a small versioned executable, so these cases need no Rust build.
-mkdir "$test_dir/stub"
-cat > "$test_dir/stub/cargo" <<'STUB'
-#!/bin/bash
-set -euo pipefail
-while [[ "$1" != --target-dir ]]; do shift; done
-out="$2/aarch64-apple-darwin/release"
-mkdir -p "$out"
-printf '<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>%s</string></dict></plist>' \
-  "$STUB_VERSION" > "$out/Info.plist"
-printf '#include <stdio.h>\nconst char note[] = "%s";\nconst unsigned char pad[%s] = {1};\n%s\n' "$STUB_NOTE" "$STUB_PAD" \
-  "int main(void) { puts(\"busymon-companion $STUB_VERSION\"); return pad[0] + note[0] - note[0] - 1; }" > "$out/stub.c"
-/usr/bin/clang -O0 -mmacosx-version-min=15.0 -o "$out/busymon-companion" "$out/stub.c" \
-  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$out/Info.plist"
-STUB
-chmod +x "$test_dir/stub/cargo"
-stub() { PATH="$test_dir/stub:$PATH" CARGO_TARGET_DIR="$test_dir/stub-target" STUB_VERSION="$version" "$@"; }
-
-git -C "$clone" tag companion-v0.0.2
-STUB_NOTE="$clone/src" STUB_PAD=1 stub assert_failure "The executable contains the build path $clone." release companion-v0.0.2 "$head_sha"
-printf '%s\n' 'PASS: a build path left in the executable stops the release before signing.'

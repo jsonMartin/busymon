@@ -52,7 +52,10 @@ else
   requirement+=" and certificate leaf[subject.OU] = \"$pin\""
 fi
 
+# Rehearsal assets get their own names, which the installer never downloads.
+asset="$name-v$version-macos-arm64"
 out="$repo/companion/target/companion-release/$tag"
+if [[ "$adhoc" == yes ]]; then asset+=-adhoc-rehearsal; out+=-adhoc-rehearsal; fi
 [[ ! -e "$out" ]] || fail "$out already exists. Move it aside to prepare again."
 target_dir="${CARGO_TARGET_DIR:-$repo/companion/target}"
 # The published binary must not carry the builder's paths. When several prefixes match, rustc applies the last.
@@ -63,8 +66,11 @@ for index in "${!private_paths[@]}"; do remaps+=("--remap-path-prefix=${private_
 # The encoded form keeps paths with spaces whole. It replaces any RUSTFLAGS for this build.
 CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; printf '%s' "${remaps[*]}")" MACOSX_DEPLOYMENT_TARGET=15.0 \
   cargo build --manifest-path companion/Cargo.toml --release --locked --target aarch64-apple-darwin --target-dir "$target_dir"
-mkdir -p "$out/build" "$out/extracted"
-candidate="$out/build/$name"
+# Work in a staging folder and move it into place only when every check has passed.
+mkdir -p "${out%/*}"
+stage="$(mktemp -d "${out%/*}/.staging.XXXXXX")"
+mkdir "$stage/build" "$stage/extracted"
+candidate="$stage/build/$name"
 /usr/bin/install -m 755 "$target_dir/aarch64-apple-darwin/release/$name" "$candidate"
 
 for path in "${private_paths[@]}" "/Users/$(id -un)"; do
@@ -75,7 +81,6 @@ done
 architecture="$(/usr/bin/file -b "$candidate")"
 [[ "$architecture" == "Mach-O 64-bit executable arm64" || "$architecture" == "Mach-O 64-bit executable arm64, "* ]] ||
   fail "Expected a thin arm64 Mach-O executable, got: $architecture"
-[[ "$(wc -c < "$candidate")" -le 16777216 ]] || fail 'The executable is over the installer limit of 16 MiB.'
 reported="$("$candidate" --version)"
 [[ "$reported" == "$name $version" ]] || fail "The build reports '$reported', not $version. Check companion/Cargo.toml."
 unsigned_sha256="$(/usr/bin/shasum -a 256 < "$candidate")"
@@ -94,9 +99,8 @@ check_signature() {
 sign=(/usr/bin/codesign --force --sign "$identity" --identifier "$label" --options runtime)
 if [[ "$adhoc" == yes ]]; then sign+=(--timestamp=none); else sign+=(--timestamp); fi
 "${sign[@]}" "$candidate"
-check_signature "$candidate" -R "=$requirement"
 
-zip="$out/$name-v$version-macos-arm64.zip"
+zip="$stage/$asset.zip"
 /usr/bin/ditto -c -k --norsrc --noextattr --noacl --noqtn "$candidate" "$zip"
 [[ "$(wc -c < "$zip")" -le 17825792 ]] || fail 'The ZIP is over the installer limit of 17 MiB.'
 /usr/bin/unzip -Z -1 "$zip" | /usr/bin/cmp -s - <(printf '%s\n' "$name") ||
@@ -104,40 +108,41 @@ zip="$out/$name-v$version-macos-arm64.zip"
 /usr/bin/unzip -Z -l "$zip" | awk -v name="$name" '$1 ~ /^-/ && $NF == name {regular++} END {exit regular != 1}' ||
   fail "Expected $name to be a regular file in the ZIP."
 
+# Check the bytes users will get, the way the installer does, before anything goes to Apple.
+extracted="$stage/extracted/$name"
+/usr/bin/unzip -p "$zip" "$name" > "$extracted"
+[[ "$(wc -c < "$extracted")" -le 16777216 ]] || fail 'The signed executable is over the installer limit of 16 MiB.'
+check_signature "$extracted" -R "=$requirement"
+
 notary=none
 if [[ "$adhoc" == no ]]; then
   xcrun notarytool submit "$zip" --keychain-profile "$BUSYMON_NOTARY_PROFILE" --wait --output-format json \
-    > "$out/notary-submit.json" || true
-  submission="$(/usr/bin/plutil -extract id raw -o - "$out/notary-submit.json" 2>/dev/null)" ||
-    fail "Notarization submission failed. See $out/notary-submit.json."
-  status="$(/usr/bin/plutil -extract status raw -o - "$out/notary-submit.json")"
-  xcrun notarytool log "$submission" --keychain-profile "$BUSYMON_NOTARY_PROFILE" "$out/notary-log.json" ||
+    > "$stage/notary-submit.json" || true
+  submission="$(/usr/bin/plutil -extract id raw -o - "$stage/notary-submit.json" 2>/dev/null)" ||
+    fail "Notarization submission failed. See $stage/notary-submit.json."
+  status="$(/usr/bin/plutil -extract status raw -o - "$stage/notary-submit.json")"
+  xcrun notarytool log "$submission" --keychain-profile "$BUSYMON_NOTARY_PROFILE" "$stage/notary-log.json" ||
     printf 'Could not save the notary log for %s.\n' "$submission" >&2
-  [[ "$status" == Accepted ]] || fail "Notarization of $submission finished as $status. See $out/notary-log.json."
+  [[ "$status" == Accepted ]] || fail "Notarization of $submission finished as $status. See $stage/notary-log.json."
   notary="$submission $status"
   requirement+=' and notarized'
-fi
-
-# Check the bytes users will get, the way the installer does.
-/usr/bin/unzip -p "$zip" "$name" > "$out/extracted/$name"
-if [[ "$adhoc" == yes ]]; then
-  check_signature "$out/extracted/$name" -R "=$requirement"
-else
   # Apple's ticket service can trail a just-accepted submission.
   for attempt in 1 2 3 4 5 6; do
-    if /usr/bin/codesign --verify --strict --check-notarization -R "=$requirement" "$out/extracted/$name"; then break; fi
+    if /usr/bin/codesign --verify --strict --check-notarization -R "=$requirement" "$extracted"; then break; fi
     [[ "$attempt" -lt 6 ]] || fail 'Apple has no positive notarization ticket for the extracted companion.'
     sleep 10
   done
-  check_signature "$out/extracted/$name" --check-notarization -R "=$requirement"
+  check_signature "$extracted" --check-notarization -R "=$requirement"
 fi
 
-(cd "$out" && /usr/bin/shasum -a 256 "${zip##*/}" > "${zip##*/}.sha256")
+(cd "$stage" && /usr/bin/shasum -a 256 "${zip##*/}" > "${zip##*/}.sha256")
 {
   printf 'Tag: %s\nCommit: %s\nUnsigned SHA-256: %s\nNotary submission: %s\n' "$tag" "$sha" "$unsigned_sha256" "$notary"
   printf 'Asset SHA-256: %s' "$(cat "$zip.sha256")"
-  printf '\n%s\n' "$(/usr/bin/codesign -dvvv "$out/extracted/$name" 2>&1)"
+  printf '\n%s\n' "$(/usr/bin/codesign -dvvv "$extracted" 2>&1)"
   if [[ "$adhoc" == yes ]]; then printf '%s\n' 'Ad-hoc rehearsal: not Developer ID signed or notarized. Never publish these assets.'; fi
-} > "$out/release-record.txt"
+} > "$stage/release-record.txt"
+[[ ! -e "$out" ]] || fail "$out appeared during the run. The checked assets are in $stage."
+mv -- "$stage" "$out"
 cat "$out/release-record.txt"
-printf 'Release assets: %s and %s.sha256\n' "$zip" "$zip"
+printf 'Release assets: %s and %s.sha256\n' "$out/$asset.zip" "$out/$asset.zip"
