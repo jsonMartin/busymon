@@ -27,6 +27,7 @@ Run every check on the PR's head commit. A later push, even a docs-only one, nee
 - [ ] In `companion/`: `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings`.
 - [ ] From the top folder: `bash tools/test-install.sh`.
 - [ ] From the top folder: `bash tools/test-prebuilt-install.sh`.
+- [ ] From the top folder: `bash tools/test-release-companion.sh`.
 - [ ] A deep review of the whole diff since the previous tag, on top of the per-PR reviews.
 
 ## 4. Pre-release device test
@@ -61,3 +62,40 @@ Open a pull request to [busy-app/busy-apps-catalog](https://github.com/busy-app/
 ## 7. Sync `develop`
 
 - [ ] Open a PR that merges `main` into `develop`, so the next release starts from the shipped code.
+
+# Releasing the prebuilt Mac companion
+
+The companion ships separately from the Bar app, under `companion-vX.Y.Z` tags, as a signed and notarized download. Each release has two assets: `busymon-companion-vX.Y.Z-macos-arm64.zip`, which holds only the `busymon-companion` executable, and its `.sha256` file. The installer checks both, then the Developer ID signature, the Team ID pinned in `install.sh`, notarization, and the version signed into the binary.
+
+The public installer keeps building from source until a signed release has passed acceptance. Making the download the default is a separate reviewed change that pins the accepted tag.
+
+Signing runs on the maintainer's Mac from the login keychain. No signing key or notarization credential goes into Git or GitHub.
+
+## Apple setup, once per Mac
+
+1. Confirm that the Apple Developer Program membership of the pinned Team is active.
+2. Confirm that the login keychain has a Developer ID Application certificate with its private key. `security find-identity -v -p codesigning` lists it as `Developer ID Application: <name> (<Team ID>)`. If it is missing, the Account Holder creates one in Xcode > Settings > Accounts > Manage Certificates, or under Certificates, Identifiers & Profiles on the Apple Developer site.
+3. Save notarization credentials in the keychain as a profile named `busymon-notary`. With an App Store Connect API key (Users and Access > Integrations > Team Keys, Developer role), run `xcrun notarytool store-credentials busymon-notary --key <AuthKey_ID.p8> --key-id <key ID> --issuer <issuer ID>`, then move the `.p8` file to the Trash. Alternatively, run `xcrun notarytool store-credentials busymon-notary --apple-id <Apple ID> --team-id <Team ID>` and enter an app-specific password.
+
+## Cut a release
+
+Each numbered step needs the owner's approval.
+
+1. **Tag.** Set `version` in `companion/Cargo.toml`, merge the release into `main`, then tag that commit `companion-vX.Y.Z` and push the tag.
+2. **Build, sign and notarize.** In a fresh clone with the tag checked out, run:
+
+   ```sh
+   BUSYMON_SIGNING_IDENTITY='Developer ID Application' BUSYMON_TEAM_ID=<pinned Team ID> \
+     BUSYMON_NOTARY_PROFILE=busymon-notary tools/release-companion.sh companion-vX.Y.Z <full commit SHA>
+   ```
+
+   The script refuses a tag that is not at the given SHA, a checkout that is not at the tag or not clean, and a Team ID that differs from the installer's pin. It builds with `--locked` for macOS 15, then signs with Hardened Runtime and a secure timestamp. It zips the binary with `ditto`, submits the ZIP to Apple and waits for the result, then checks Apple's ticket for the executable extracted from the ZIP. The assets, the notary log and `release-record.txt` land in `companion/target/companion-release/<tag>/`. To rehearse without an Apple account, set `BUSYMON_SIGNING_IDENTITY=-`. That signs ad hoc and skips notarization, and the installer rejects the result.
+3. **Stage a draft.** Run `gh release create companion-vX.Y.Z --draft --verify-tag <zip> <zip>.sha256`. The notes give the commit SHA, `macOS arm64`, the ZIP's SHA-256 and the notary submission ID from `release-record.txt`.
+4. **Accept the exact draft assets.** Download them with `gh release download companion-vX.Y.Z`, and record the asset IDs and SHA-256 digests from `gh release view companion-vX.Y.Z --json assets`. Test those bytes on a clean macOS 15 Apple Silicon Mac with Gatekeeper on, and with a USB-connected Bar. The acceptance requirement is in `openspec/changes/prebuilt-companion`.
+5. **Publish.** Check that the tag and both asset digests still match the acceptance record, then run `gh release edit companion-vX.Y.Z --draft=false`. To correct published bytes, cut a new tag.
+
+## Why a ZIP, and why no entitlements
+
+- A bare executable has no bundle, so the version is signed into its `__TEXT,__info_plist` section. Neither a bare executable nor a ZIP can hold a stapled ticket. macOS asks Apple's ticket service about the executable the first time it checks it, which is the online check that `codesign --check-notarization` makes in the installer. A `.pkg` installer would need a second certificate (Developer ID Installer) and an administrator password, and BusyMon installs per user.
+- `spctl --assess --type execute` assesses app bundles, so it is no test for a command-line tool. Use the installer's `codesign` requirement instead.
+- The companion needs no Hardened Runtime exceptions. It uses no JIT and no DYLD environment variables, and it loads only system libraries. Its native sampling test passes when the test binary is signed with Hardened Runtime and no entitlements.
