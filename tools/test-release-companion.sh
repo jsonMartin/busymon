@@ -9,8 +9,8 @@ script="$repo/tools/release-companion.sh"
 test_dir="$(cd -- "$(mktemp -d "${TMPDIR:-/tmp}/busymon-release-test.XXXXXX")" && pwd -P)"
 trap 'trash "$test_dir"' EXIT
 trap 'printf "FAIL at line %s\n" "$LINENO" >&2' ERR
-# Reuse compiled dependencies. The companion itself still builds from the clone's sources.
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$repo/companion/target}"
+# A comma and a space in the build path catch linker arguments that split on them.
+export CARGO_TARGET_DIR="$test_dir/target, with comma"
 unset BUSYMON_TEAM_ID BUSYMON_NOTARY_PROFILE
 
 clone="$test_dir/clone"

@@ -24,9 +24,11 @@ fn main() {
         ),
     )
     .unwrap();
-    println!(
-        "cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__info_plist,{}",
-        plist.display()
-    );
+    // One argument per -Xlinker, because -Wl splits at commas, which a build path may contain.
+    let path = plist.display().to_string();
+    for arg in ["-sectcreate", "__TEXT", "__info_plist", path.as_str()] {
+        println!("cargo:rustc-link-arg-bins=-Xlinker");
+        println!("cargo:rustc-link-arg-bins={arg}");
+    }
     println!("cargo:rerun-if-changed=build.rs");
 }
