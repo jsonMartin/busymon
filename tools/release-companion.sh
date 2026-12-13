@@ -1,0 +1,133 @@
+#!/bin/bash
+set -euo pipefail
+
+# Builds, signs, notarizes and packages the prebuilt companion from an approved
+# companion-vX.Y.Z tag, on an Apple Silicon Mac, from the top of a clean checkout of that tag.
+#
+#   tools/release-companion.sh companion-vX.Y.Z <full commit SHA the tag must point at>
+#
+# BUSYMON_SIGNING_IDENTITY  Developer ID Application identity in your keychain, or - for an
+#                           ad-hoc rehearsal that needs no Apple account and is never publishable.
+# BUSYMON_TEAM_ID           Apple Team ID. Must equal the pin in install.sh.
+# BUSYMON_NOTARY_PROFILE    Profile saved with xcrun notarytool store-credentials.
+#
+# The assets land in companion/target/companion-release/<tag>/.
+
+fail() { printf 'release-companion: %s\n' "$*" >&2; exit 1; }
+
+[[ "$#" -eq 2 ]] || fail 'Usage: tools/release-companion.sh companion-vX.Y.Z <full commit SHA>'
+tag="$1"
+expected_sha="$2"
+[[ "$tag" =~ ^companion-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "Expected an exact companion-vX.Y.Z tag, got $tag."
+[[ "$expected_sha" =~ ^[0-9a-f]{40}$ ]] || fail 'Expected the full 40-character lowercase commit SHA.'
+[[ "$(uname -s)/$(uname -m)" == Darwin/arm64 ]] || fail 'Run this in a native arm64 shell on an Apple Silicon Mac.'
+identity="${BUSYMON_SIGNING_IDENTITY:-}"
+[[ -n "$identity" ]] || fail 'Set BUSYMON_SIGNING_IDENTITY, or - for an ad-hoc rehearsal.'
+
+version="${tag#companion-v}"
+name=busymon-companion
+label="io.github.jsonmartin.$name"
+repo="$(git rev-parse --show-toplevel)"
+cd "$repo"
+
+sha="$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}")" || fail "Tag $tag does not exist."
+[[ "$sha" == "$expected_sha" ]] || fail "$tag points at $sha, not $expected_sha."
+[[ "$(git rev-parse HEAD)" == "$sha" ]] || fail "Check out $tag first. HEAD is $(git rev-parse HEAD)."
+[[ -z "$(git status --porcelain --untracked-files=all)" ]] || fail 'The checkout has changed or untracked files.'
+
+# The verification requirement repeats the installer's, so a release that passes here passes there.
+requirement="identifier \"$label\" and info[CFBundleShortVersionString] = \"$version\""
+if [[ "$identity" == - ]]; then
+  adhoc=yes
+else
+  adhoc=no
+  pin="$(sed -n "s/^[[:blank:]]*local -r team_id='\([A-Z0-9]\{10\}\)'\$/\1/p" install.sh)"
+  [[ "$pin" =~ ^[A-Z0-9]{10}$ ]] || fail 'Could not read the Apple Team ID pin from install.sh.'
+  [[ "${BUSYMON_TEAM_ID:-}" == "$pin" ]] || fail "BUSYMON_TEAM_ID must equal the installer's pin, $pin."
+  [[ -n "${BUSYMON_NOTARY_PROFILE:-}" ]] || fail 'Set BUSYMON_NOTARY_PROFILE to a profile saved with xcrun notarytool store-credentials.'
+  requirement="anchor apple generic and $requirement"
+  requirement+=" and certificate 1[field.1.2.840.113635.100.6.2.6] exists"
+  requirement+=" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+  requirement+=" and certificate leaf[subject.OU] = \"$pin\""
+fi
+
+out="$repo/companion/target/companion-release/$tag"
+[[ ! -e "$out" ]] || fail "$out already exists. Move it aside to prepare again."
+target_dir="${CARGO_TARGET_DIR:-$repo/companion/target}"
+
+MACOSX_DEPLOYMENT_TARGET=15.0 cargo build --manifest-path companion/Cargo.toml --release --locked \
+  --target aarch64-apple-darwin --target-dir "$target_dir"
+mkdir -p "$out/build" "$out/extracted"
+candidate="$out/build/$name"
+/usr/bin/install -m 755 "$target_dir/aarch64-apple-darwin/release/$name" "$candidate"
+
+# Same limits and architecture check as the installer.
+architecture="$(/usr/bin/file -b "$candidate")"
+[[ "$architecture" == "Mach-O 64-bit executable arm64" || "$architecture" == "Mach-O 64-bit executable arm64, "* ]] ||
+  fail "Expected a thin arm64 Mach-O executable, got: $architecture"
+[[ "$(wc -c < "$candidate")" -le 16777216 ]] || fail 'The executable is over the installer limit of 16 MiB.'
+reported="$("$candidate" --version)"
+[[ "$reported" == "$name $version" ]] || fail "The build reports '$reported', not $version. Check companion/Cargo.toml."
+unsigned_sha256="$(/usr/bin/shasum -a 256 < "$candidate")"
+unsigned_sha256="${unsigned_sha256%% *}"
+
+check_signature() {
+  local file="$1" details runtime='flags=0x[0-9a-f]+\(([a-z-]+,)*runtime[,)]'
+  shift
+  /usr/bin/codesign --verify --strict "$@" "$file" ||
+    fail "$file failed strict signature verification of identifier, signer, Team ID, signed version or notarization."
+  details="$(/usr/bin/codesign -dvvv "$file" 2>&1)"
+  [[ "$details" =~ $runtime ]] || fail "$file is not signed with Hardened Runtime."
+  [[ "$adhoc" == yes || "$details" == *$'\nTimestamp='* ]] || fail "$file has no secure timestamp."
+}
+
+sign=(/usr/bin/codesign --force --sign "$identity" --identifier "$label" --options runtime)
+if [[ "$adhoc" == yes ]]; then sign+=(--timestamp=none); else sign+=(--timestamp); fi
+"${sign[@]}" "$candidate"
+check_signature "$candidate" -R "=$requirement"
+
+zip="$out/$name-v$version-macos-arm64.zip"
+/usr/bin/ditto -c -k --norsrc --noextattr --noacl --noqtn "$candidate" "$zip"
+[[ "$(wc -c < "$zip")" -le 17825792 ]] || fail 'The ZIP is over the installer limit of 17 MiB.'
+/usr/bin/unzip -Z -1 "$zip" | /usr/bin/cmp -s - <(printf '%s\n' "$name") ||
+  fail "Expected the ZIP to hold only $name."
+/usr/bin/unzip -Z -l "$zip" | awk -v name="$name" '$1 ~ /^-/ && $NF == name {regular++} END {exit regular != 1}' ||
+  fail "Expected $name to be a regular file in the ZIP."
+
+notary=none
+if [[ "$adhoc" == no ]]; then
+  xcrun notarytool submit "$zip" --keychain-profile "$BUSYMON_NOTARY_PROFILE" --wait --output-format json \
+    > "$out/notary-submit.json" || true
+  submission="$(/usr/bin/plutil -extract id raw -o - "$out/notary-submit.json" 2>/dev/null)" ||
+    fail "Notarization submission failed. See $out/notary-submit.json."
+  status="$(/usr/bin/plutil -extract status raw -o - "$out/notary-submit.json")"
+  xcrun notarytool log "$submission" --keychain-profile "$BUSYMON_NOTARY_PROFILE" "$out/notary-log.json" ||
+    printf 'Could not save the notary log for %s.\n' "$submission" >&2
+  [[ "$status" == Accepted ]] || fail "Notarization of $submission finished as $status. See $out/notary-log.json."
+  notary="$submission $status"
+  requirement+=' and notarized'
+fi
+
+# Check the bytes users will get, the way the installer does.
+/usr/bin/unzip -p "$zip" "$name" > "$out/extracted/$name"
+if [[ "$adhoc" == yes ]]; then
+  check_signature "$out/extracted/$name" -R "=$requirement"
+else
+  # Apple's ticket service can trail a just-accepted submission.
+  for attempt in 1 2 3 4 5 6; do
+    if /usr/bin/codesign --verify --strict --check-notarization -R "=$requirement" "$out/extracted/$name"; then break; fi
+    [[ "$attempt" -lt 6 ]] || fail 'Apple has no positive notarization ticket for the extracted companion.'
+    sleep 10
+  done
+  check_signature "$out/extracted/$name" --check-notarization -R "=$requirement"
+fi
+
+(cd "$out" && /usr/bin/shasum -a 256 "${zip##*/}" > "${zip##*/}.sha256")
+{
+  printf 'Tag: %s\nCommit: %s\nUnsigned SHA-256: %s\nNotary submission: %s\n' "$tag" "$sha" "$unsigned_sha256" "$notary"
+  printf 'Asset SHA-256: %s' "$(cat "$zip.sha256")"
+  printf '\n%s\n' "$(/usr/bin/codesign -dvvv "$out/extracted/$name" 2>&1)"
+  if [[ "$adhoc" == yes ]]; then printf '%s\n' 'Ad-hoc rehearsal: not Developer ID signed or notarized. Never publish these assets.'; fi
+} > "$out/release-record.txt"
+cat "$out/release-record.txt"
+printf 'Release assets: %s and %s.sha256\n' "$zip" "$zip"

@@ -33,6 +33,9 @@ jobs:
       - name: Verify the prebuilt installer
         working-directory: .
         run: bash tools/test-prebuilt-install.sh
+      - name: Rehearse the companion release with an ad-hoc signature
+        working-directory: .
+        run: bash tools/test-release-companion.sh
 
   bar:
     name: Bar app
