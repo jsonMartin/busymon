@@ -55,12 +55,21 @@ fi
 out="$repo/companion/target/companion-release/$tag"
 [[ ! -e "$out" ]] || fail "$out already exists. Move it aside to prepare again."
 target_dir="${CARGO_TARGET_DIR:-$repo/companion/target}"
+# The published binary must not carry the builder's paths. When several prefixes match, rustc applies the last.
+private_paths=("$HOME" "${CARGO_HOME:-$HOME/.cargo}" "${RUSTUP_HOME:-$HOME/.rustup}" "$repo" "$target_dir")
+remaps=()
+for index in "${!private_paths[@]}"; do remaps+=("--remap-path-prefix=${private_paths[index]}=/build/$index"); done
 
-MACOSX_DEPLOYMENT_TARGET=15.0 cargo build --manifest-path companion/Cargo.toml --release --locked \
-  --target aarch64-apple-darwin --target-dir "$target_dir"
+# The encoded form keeps paths with spaces whole. It replaces any RUSTFLAGS for this build.
+CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; printf '%s' "${remaps[*]}")" MACOSX_DEPLOYMENT_TARGET=15.0 \
+  cargo build --manifest-path companion/Cargo.toml --release --locked --target aarch64-apple-darwin --target-dir "$target_dir"
 mkdir -p "$out/build" "$out/extracted"
 candidate="$out/build/$name"
 /usr/bin/install -m 755 "$target_dir/aarch64-apple-darwin/release/$name" "$candidate"
+
+for path in "${private_paths[@]}" "/Users/$(id -un)"; do
+  if /usr/bin/grep -a -q -F -- "$path" "$candidate"; then fail "The executable contains the build path $path."; fi
+done
 
 # Same limits and architecture check as the installer.
 architecture="$(/usr/bin/file -b "$candidate")"

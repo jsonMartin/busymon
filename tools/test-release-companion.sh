@@ -77,6 +77,10 @@ chmod +x "$test_dir/busymon-companion"
 /usr/bin/codesign --verify --strict \
   -R "=identifier \"io.github.jsonmartin.busymon-companion\" and info[CFBundleShortVersionString] = \"$version\"" \
   "$test_dir/busymon-companion"
+if /usr/bin/grep -a -q -F -e "$HOME" -e "/Users/$(id -un)" -e "$test_dir" "$test_dir/busymon-companion"; then
+  printf '%s\n' 'The packaged executable contains a build path.' >&2
+  exit 1
+fi
 grep -F 'flags=0x10002(adhoc,runtime)' "$out/release-record.txt"
 grep -F "Commit: $head_sha" "$out/release-record.txt"
 grep -F 'Never publish these assets.' "$out/release-record.txt"
@@ -84,3 +88,25 @@ printf '%s\n' 'PASS: the ad-hoc rehearsal produces one signed, versioned, Harden
 
 assert_failure "$out already exists" release "$tag" "$head_sha"
 printf '%s\n' 'PASS: a second run leaves the first assets alone.'
+
+# A cargo stand-in builds a small versioned executable, so these cases need no Rust build.
+mkdir "$test_dir/stub"
+cat > "$test_dir/stub/cargo" <<'STUB'
+#!/bin/bash
+set -euo pipefail
+while [[ "$1" != --target-dir ]]; do shift; done
+out="$2/aarch64-apple-darwin/release"
+mkdir -p "$out"
+printf '<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>%s</string></dict></plist>' \
+  "$STUB_VERSION" > "$out/Info.plist"
+printf '#include <stdio.h>\nconst char note[] = "%s";\nconst unsigned char pad[%s] = {1};\n%s\n' "$STUB_NOTE" "$STUB_PAD" \
+  "int main(void) { puts(\"busymon-companion $STUB_VERSION\"); return pad[0] + note[0] - note[0] - 1; }" > "$out/stub.c"
+/usr/bin/clang -O0 -mmacosx-version-min=15.0 -o "$out/busymon-companion" "$out/stub.c" \
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$out/Info.plist"
+STUB
+chmod +x "$test_dir/stub/cargo"
+stub() { PATH="$test_dir/stub:$PATH" CARGO_TARGET_DIR="$test_dir/stub-target" STUB_VERSION="$version" "$@"; }
+
+git -C "$clone" tag companion-v0.0.2
+STUB_NOTE="$clone/src" STUB_PAD=1 stub assert_failure "The executable contains the build path $clone." release companion-v0.0.2 "$head_sha"
+printf '%s\n' 'PASS: a build path left in the executable stops the release before signing.'
