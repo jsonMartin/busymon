@@ -354,6 +354,23 @@ test("stale feed replies do not extend the NO MAC deadline or end DEMO", async (
   });
 });
 
+test.each([true, false])("a late catalogue is retried before sampling with alerts enabled = %j", async (enabled) => {
+  await withApp(`late-catalogue-${enabled}`, refused, async ({ advance, setTime, respondWith, feedRequests, errors }) => {
+    const reply = Promise.withResolvers<Response>();
+    respondWith(() => reply.promise);
+    await advance(500);
+    setTime(500 + LATE_MS);
+    reply.resolve(Response.json(demoBody(1)));
+    await Bun.sleep(0);
+    expect(errors.at(-1)).toBe(`${manifest.id}: Companion request timed out`);
+
+    feedRequests.length = 0;
+    respondWith(() => Response.json(demoBody(2)));
+    await advance(2_500);
+    expect(feedRequests.map((url) => url.pathname)).toEqual(["/v2/metrics", "/v2/samples"]);
+  }, { alerts: { enabled } });
+});
+
 test("a new epoch refreshes the catalogue and full window before repainting", async () => {
   let snapshot = demoBody(1);
   await withApp("epoch", () => Response.json(snapshot), async ({ advance, display, draws, feedRequests }) => {
