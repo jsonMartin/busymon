@@ -77,7 +77,7 @@ export type AlertSample = Readonly<{
   rows: readonly HistoryRow[];
 }>;
 type Metric = { name: string; unit: string; max?: number; logicalNumber?: number; fanNumber?: string };
-type Catalogue = { epoch: number; metrics: Map<string, Metric> };
+type Catalogue = { epoch: number; metrics: Map<string, Metric>; needsRefresh?: boolean };
 const EMPTY_METRICS: ReadonlyMap<string, Metric> = new Map();
 
 export type Frame = {
@@ -203,7 +203,7 @@ export class SampleWindow {
 
   url(): string {
     const catalogue = this.catalogue;
-    if (!catalogue || !this.requested.some((id) => catalogue.metrics.has(id))) return CATALOGUE;
+    if (!catalogue || catalogue.needsRefresh || !this.requested.some((id) => catalogue.metrics.has(id))) return CATALOGUE;
     const query = `${SAMPLES}?step=${this.step}&m=${this.requested.join(",")}`;
     return this.cols && this.last > 0 ? `${query}&after=${this.last}` : query;
   }
@@ -242,6 +242,9 @@ export class SampleWindow {
       if (arrivedAt !== undefined) {
         this.catalogue = undefined;
         this.reset();
+      } else if (onAlertSample) {
+        // Refresh the alert projection on the next poll without erasing the last timely widget frame.
+        this.catalogue.needsRefresh = true;
       }
       return false;
     }

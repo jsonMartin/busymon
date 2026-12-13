@@ -232,6 +232,37 @@ test("off-page CPU produces one two-second cue even when the confirming reply ex
   }
 });
 
+test("a late epoch change refreshes the catalogue and restores live alerts without updating widgets", async () => {
+  const app = alertApp({ output: "chime" });
+  const delayed = async (at: number, cursor: number, cpu: number) => {
+    const gate = Promise.withResolvers<void>();
+    app.holdSample(gate.promise);
+    await app.advance(at, cursor, cpu);
+    await app.advance(at + 1_600, cursor, cpu);
+    gate.resolve();
+    await Bun.sleep(0);
+  };
+  try {
+    await import("../src/main?late-epoch-change");
+    await Bun.sleep(0);
+    const widget = app.display.get(TILE_IDS[0]);
+    expect(widget).toBeDefined();
+    app.setEpoch(2);
+    app.setAge(2_500);
+    await delayed(1_000, 1, 0.95);
+    expect(app.display.get(TILE_IDS[0])).toEqual(widget);
+
+    await delayed(3_000, 2, 0.8);
+    await delayed(5_000, 3, 0.95);
+    expect(app.outputs).toEqual([]);
+    await delayed(7_000, 4, 0.95);
+    expect(app.outputs).toEqual(["pulse", "play"]);
+    expect(app.projections.map((url) => url.searchParams.get("after"))).toEqual([null, "1", null, null, null]);
+  } finally {
+    await app.dispose();
+  }
+});
+
 test("an output edit cancels the LED cue and a later rule disable removes the reserved input", async () => {
   const app = alertApp();
   try {

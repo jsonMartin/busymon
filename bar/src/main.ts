@@ -396,7 +396,7 @@ function main(): void {
       if (stopped || url !== samples.url()) return false;
       const now = clock();
       const late = now - started >= LATE_MS;
-      const evaluator = revision === alertRevision && alertEnabled && !(late && (demo || demoDeclined))
+      const evaluator = url !== CATALOGUE && revision === alertRevision && alertEnabled && !(late && (demo || demoDeclined))
         ? alerts : undefined;
       let alertSample: AlertSample | undefined;
       try {
