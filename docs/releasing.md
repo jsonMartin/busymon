@@ -81,7 +81,7 @@ Signing runs on the maintainer's Mac from the login keychain. No signing key or 
 
 Each numbered step needs the owner's approval.
 
-1. **Tag.** Set `version` in `companion/Cargo.toml`, merge the release into `main`, then tag that commit `companion-vX.Y.Z` and push the tag.
+1. **Tag.** Set `version` in `companion/Cargo.toml` and run `cargo update --workspace --manifest-path companion/Cargo.toml`, which records the new version in `Cargo.lock` without changing dependencies. Commit both files, merge the release into `main`, then tag that commit `companion-vX.Y.Z` and push the tag.
 2. **Build, sign and notarize.** In a fresh clone with the tag checked out, run:
 
    ```sh
@@ -91,8 +91,8 @@ Each numbered step needs the owner's approval.
 
    The script refuses a tag that is not at the given SHA, a checkout that is not at the tag or not clean, and a Team ID that differs from the installer's pin. It builds with `--locked` for macOS 15, then signs with Hardened Runtime and a secure timestamp. It zips the binary with `ditto`, submits the ZIP to Apple and waits for the result, then checks Apple's ticket for the executable extracted from the ZIP. The assets, the notary log and `release-record.txt` land in `companion/target/companion-release/<tag>/`. To rehearse without an Apple account, set `BUSYMON_SIGNING_IDENTITY=-`. That signs ad hoc and skips notarization, and the installer rejects the result.
 3. **Stage a draft.** Run `gh release create companion-vX.Y.Z --draft --verify-tag <zip> <zip>.sha256`. The notes give the commit SHA, `macOS arm64`, the ZIP's SHA-256 and the notary submission ID from `release-record.txt`.
-4. **Accept the exact draft assets.** Download them with `gh release download companion-vX.Y.Z`, and record the asset IDs and SHA-256 digests from `gh release view companion-vX.Y.Z --json assets`. Test those bytes on a clean macOS 15 Apple Silicon Mac with Gatekeeper on, and with a USB-connected Bar. The acceptance requirement is in `openspec/changes/prebuilt-companion`.
-5. **Publish.** Check that the tag and both asset digests still match the acceptance record, then run `gh release edit companion-vX.Y.Z --draft=false`. To correct published bytes, cut a new tag.
+4. **Accept the exact draft assets.** Download them with `gh release download companion-vX.Y.Z`. Record the tag's commit with `gh api repos/jsonMartin/busymon/commits/companion-vX.Y.Z --jq .sha`, and both asset IDs and digests with `gh release view companion-vX.Y.Z --json assets --jq '.assets[] | [.name, .id, .digest] | @tsv' > accepted-assets.tsv`. Test those bytes on a clean macOS 15 Apple Silicon Mac with Gatekeeper on, and with a USB-connected Bar. The acceptance requirement is in `openspec/changes/prebuilt-companion`.
+5. **Publish.** Rerun both commands from step 4. `gh api repos/jsonMartin/busymon/commits/companion-vX.Y.Z --jq .sha` must print the recorded commit, and `diff accepted-assets.tsv <(gh release view companion-vX.Y.Z --json assets --jq '.assets[] | [.name, .id, .digest] | @tsv')` must print nothing. Together they compare the tag commit, both asset IDs and both digests. An upload of identical bytes still gets a new asset ID. Any difference blocks publication and voids the acceptance. If everything matches, run `gh release edit companion-vX.Y.Z --draft=false`. To correct published bytes, cut a new tag.
 
 ## Why a ZIP, and why no entitlements
 
