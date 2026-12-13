@@ -33,7 +33,8 @@ cd "$repo"
 sha="$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}")" || fail "Tag $tag does not exist."
 [[ "$sha" == "$expected_sha" ]] || fail "$tag points at $sha, not $expected_sha."
 [[ "$(git rev-parse HEAD)" == "$sha" ]] || fail "Check out $tag first. HEAD is $(git rev-parse HEAD)."
-[[ -z "$(git status --porcelain --untracked-files=all)" ]] || fail 'The checkout has changed or untracked files.'
+changes="$(git status --porcelain --untracked-files=all)" || fail 'git status failed, so the checkout cannot be shown to be clean.'
+[[ -z "$changes" ]] || fail 'The checkout has changed or untracked files.'
 
 # The verification requirement repeats the installer's, so a release that passes here passes there.
 requirement="identifier \"$label\" and info[CFBundleShortVersionString] = \"$version\""

@@ -50,6 +50,11 @@ git -C "$clone" checkout --quiet --detach "$tag"
 : > "$clone/untracked"
 assert_failure 'changed or untracked files' release "$tag" "$head_sha"
 unlink "$clone/untracked"
+printf '\n' >> "$clone/README.md"
+git -C "$clone" config status.renames bad
+assert_failure 'git status failed' release "$tag" "$head_sha"
+git -C "$clone" config --unset status.renames
+git -C "$clone" checkout --quiet -- README.md
 BUSYMON_SIGNING_IDENTITY='Developer ID Application' BUSYMON_TEAM_ID=WRONGTEAM1 \
   assert_failure "BUSYMON_TEAM_ID must equal the installer's pin" release "$tag" "$head_sha"
 pin="$(sed -n "s/^[[:blank:]]*local -r team_id='\([A-Z0-9]\{10\}\)'\$/\1/p" "$clone/install.sh")"
