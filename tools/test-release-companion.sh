@@ -94,6 +94,11 @@ printf '%s\n' 'PASS: a build path left in the executable stops the release befor
 STUB_NOTE=none STUB_PAD=16760000 stub assert_failure 'The signed executable is over the installer limit of 16 MiB.' \
   release "$tag" "$head_sha"
 printf '%s\n' 'PASS: the size limit applies to the signed executable.'
+# A relative target directory is scanned as its absolute path, so a short name such as "build" that the
+# executable happens to contain is no false alarm. Reaching the size check shows the scan passed.
+PATH="$test_dir/stub:$PATH" CARGO_TARGET_DIR=companion/target/rel STUB_VERSION="$version" STUB_NOTE=companion/target/rel \
+  STUB_PAD=16760000 assert_failure 'The signed executable is over the installer limit of 16 MiB.' release "$tag" "$head_sha"
+printf '%s\n' 'PASS: a relative target directory is scanned as its absolute path.'
 [[ -z "$(find "$releases" -mindepth 1 -maxdepth 1 ! -name '.staging.*')" ]] || die "$LINENO"
 printf '%s\n' 'PASS: failed runs leave nothing in the final location.'
 

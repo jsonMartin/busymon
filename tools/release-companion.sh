@@ -61,6 +61,8 @@ out="$repo/companion/target/companion-release/$tag"
 if [[ "$adhoc" == yes ]]; then asset+=-adhoc-rehearsal; out+=-adhoc-rehearsal; fi
 [[ ! -e "$out" ]] || fail "$out already exists. Move it aside to prepare again."
 target_dir="${CARGO_TARGET_DIR:-$repo/companion/target}"
+# Cargo resolves a relative target directory from the repository root, where this script runs. Remap and scan the absolute path.
+[[ "$target_dir" == /* ]] || target_dir="$repo/$target_dir"
 # The published binary must not carry the builder's paths. When several prefixes match, rustc applies the last.
 private_paths=("$HOME" "${CARGO_HOME:-$HOME/.cargo}" "${RUSTUP_HOME:-$HOME/.rustup}" "$repo" "$target_dir")
 remaps=()
@@ -77,7 +79,11 @@ candidate="$stage/build/$name"
 /usr/bin/install -m 755 "$target_dir/aarch64-apple-darwin/release/$name" "$candidate"
 
 for path in "${private_paths[@]}" "/Users/$(id -un)"; do
-  if /usr/bin/grep -a -q -F -- "$path" "$candidate"; then fail "The executable contains the build path $path."; fi
+  # grep exits 1 for no match and 2 for an error, so only 1 is clean.
+  status=0
+  /usr/bin/grep -a -q -F -- "$path" "$candidate" || status=$?
+  [[ "$status" != 0 ]] || fail "The executable contains the build path $path."
+  [[ "$status" == 1 ]] || fail "Could not scan the executable for the build path $path."
 done
 
 # Same limits and architecture check as the installer.
