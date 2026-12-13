@@ -36,20 +36,23 @@ sha="$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}")" || fail "Tag $
 changes="$(git status --porcelain --untracked-files=all)" || fail 'git status failed, so the checkout cannot be shown to be clean.'
 [[ -z "$changes" ]] || fail 'The checkout has changed or untracked files.'
 
-# The verification requirement repeats the installer's, so a release that passes here passes there.
-requirement="identifier \"$label\" and info[CFBundleShortVersionString] = \"$version\""
+pin="$(sed -n "s/^[[:blank:]]*local -r team_id='\([A-Z0-9]\{10\}\)'\$/\1/p" install.sh)"
+[[ "$pin" =~ ^[A-Z0-9]{10}$ ]] || fail 'Could not read the Apple Team ID pin from install.sh.'
+# The installer's requirement without "notarized", which is added once Apple accepts the ZIP.
+# Rehearsals record it, and the rehearsal test compares it with the installer's.
+production="anchor apple generic and identifier \"$label\""
+production+=" and certificate 1[field.1.2.840.113635.100.6.2.6] exists"
+production+=" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+production+=" and certificate leaf[subject.OU] = \"$pin\""
+production+=" and info[CFBundleShortVersionString] = \"$version\""
 if [[ "$identity" == - ]]; then
   adhoc=yes
+  requirement="identifier \"$label\" and info[CFBundleShortVersionString] = \"$version\""
 else
   adhoc=no
-  pin="$(sed -n "s/^[[:blank:]]*local -r team_id='\([A-Z0-9]\{10\}\)'\$/\1/p" install.sh)"
-  [[ "$pin" =~ ^[A-Z0-9]{10}$ ]] || fail 'Could not read the Apple Team ID pin from install.sh.'
   [[ "${BUSYMON_TEAM_ID:-}" == "$pin" ]] || fail "BUSYMON_TEAM_ID must equal the installer's pin, $pin."
   [[ -n "${BUSYMON_NOTARY_PROFILE:-}" ]] || fail 'Set BUSYMON_NOTARY_PROFILE to a profile saved with xcrun notarytool store-credentials.'
-  requirement="anchor apple generic and $requirement"
-  requirement+=" and certificate 1[field.1.2.840.113635.100.6.2.6] exists"
-  requirement+=" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
-  requirement+=" and certificate leaf[subject.OU] = \"$pin\""
+  requirement="$production"
 fi
 
 # Rehearsal assets get their own names, which the installer never downloads.
@@ -138,7 +141,8 @@ fi
 (cd "$stage" && /usr/bin/shasum -a 256 "${zip##*/}" > "${zip##*/}.sha256")
 {
   printf 'Tag: %s\nCommit: %s\nUnsigned SHA-256: %s\nNotary submission: %s\n' "$tag" "$sha" "$unsigned_sha256" "$notary"
-  printf 'Asset SHA-256: %s' "$(cat "$zip.sha256")"
+  printf 'Asset SHA-256: %s\n' "$(cat "$zip.sha256")"
+  printf 'Production requirement: %s and notarized\n' "$production"
   printf '\n%s\n' "$(/usr/bin/codesign -dvvv "$extracted" 2>&1)"
   if [[ "$adhoc" == yes ]]; then printf '%s\n' 'Ad-hoc rehearsal: not Developer ID signed or notarized. Never publish these assets.'; fi
 } > "$stage/release-record.txt"
