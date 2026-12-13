@@ -283,7 +283,7 @@ function decimal(value: number, precision: number): string {
 
 function paintSingle(
   bitmap: Bitmap, frame: Frame, widget: keyof typeof SINGLE, settings: WidgetSettings, layout: Layout,
-  badged: boolean, showPercent: boolean, pressureHistory: boolean,
+  showPercent: boolean, pressureHistory: boolean,
 ): void {
   const { label, max } = SINGLE[widget];
   const grid = layout === "grid";
@@ -294,19 +294,17 @@ function paintSingle(
   const palette = pressureHistory ? [] : bitmap.colors;
   const colors = tileColors(palette, widget, settings, grid, pressureLevel);
   const current = sampleAt(frame, frame.current, column, 0, widget);
-  // A grid row is only as tall as the DEMO badge, so the label moves right of it and shortens to one letter.
-  const left = badged ? DEMO_BADGE_WIDTH + 1 : 0;
-  const right = bitmap.width;
+  const width = bitmap.width;
   const preferFullLabel = layout === "three" && !showPercent && widget !== "pressure";
   const unit = preferFullLabel || layout === "four" ? "" : widget === "power" ? "W" : "%";
   const reading = current === null ? "—" : decimal(displayValue(current, widget), 0) + unit;
-  const fullLabelFits = preferFullLabel && textWidth(label) + 1 + textWidth(reading) <= right - left;
-  const name = fullLabelFits ? label : layout === "three" || layout === "four" || badged ? label[0]
+  const fullLabelFits = preferFullLabel && textWidth(label) + 1 + textWidth(reading) <= width;
+  const name = fullLabelFits ? label : layout === "three" || layout === "four" ? label[0]
     : widget === "pressure" && bitmap.width < FRONT_WIDTH ? "PRESS" : source?.label ?? label;
-  const valueText = fitValue(reading, right - left - textWidth(name) - 1);
-  paintText(bitmap, left, name, LABEL);
+  const valueText = fitValue(reading, width - textWidth(name) - 1);
+  paintText(bitmap, 0, name, LABEL);
   const color = current === null ? undefined : colors.first(current);
-  const valueX = pressureHistory && layout === "full" ? textWidth(name) + 4 : right - textWidth(valueText);
+  const valueX = pressureHistory && layout === "full" ? textWidth(name) + 4 : width - textWidth(valueText);
   paintText(bitmap, valueX, valueText, color?.ink ?? MISSING);
   if (pressureHistory) {
     // The RAM gradient and the graph colors together would exceed the 32-color XPM limit.
@@ -658,7 +656,7 @@ export function renderMessage(
 
 export function renderTiles(
   frame: Frame, page: Page | undefined, widgets: Settings["widgets"] = DEFAULT_WIDGETS,
-  { demo = false, alternateRamPressure = false, showPercent = false }:
+  { alternateRamPressure = false, showPercent = false }:
     { demo?: boolean; alternateRamPressure?: boolean; showPercent?: boolean } = {},
 ): XpmBitmapElement[] {
   const layout = page?.layout ?? "full";
@@ -688,7 +686,7 @@ export function renderTiles(
     } else if (widget === "power_split") {
       paintPowerSplit(bitmap, frame, widgets.power_split);
     } else if (widget !== null) {
-      paintSingle(bitmap, frame, widget, widgets[widget], layout, grid && demo && slot === 2, showPercent, pressureHistory);
+      paintSingle(bitmap, frame, widget, widgets[widget], layout, showPercent, pressureHistory);
     }
     return {
       type: "xpmbitmap", id: TILE_IDS[slot], display: "front", align: "top_left",

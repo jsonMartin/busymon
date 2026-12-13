@@ -6,7 +6,7 @@ import schema from "../src/appmeta/settings.json";
 import { tileColors } from "../src/colors";
 import { DEMO_CATALOGUE, DEMO_COLS, DEMO_RAM_TOTAL, demoBody } from "../src/demo";
 import { LATE_MS, MEMORY_PRESSURE_LEVEL, SampleWindow, STALE_MS, pageMetricIds } from "../src/samples";
-import { LAYOUT_SLOTS, WIDGETS, normalizeSettings, rotationPages } from "../src/settings";
+import { LAYOUT_SLOTS, RAM_PRESSURE_HISTORY, WIDGETS, normalizeSettings, rotationPages } from "../src/settings";
 import type { Layout, Page } from "../src/settings";
 import { catalogue, project, snapshot, windowFor } from "./feed";
 import { fixed, renderMessage, renderTiles, TILE_IDS } from "../src/tiles";
@@ -593,20 +593,26 @@ test("RAM defaults to usage while saved system mode and memory pressure follow t
   }
 });
 
-test("the 2 x 2 grid keeps its last reading visible beside the DEMO badge", () => {
-  const window = new SampleWindow();
-  window.acceptCatalogue(DEMO_CATALOGUE);
-  window.configure(DEMO_COLS);
-  window.accept(demoBody(72, 72), 72_000);
-  const page = { layout: "grid", slots: ["cpu", "gpu", "ram", "power"] } as const;
-  const tile = renderTiles(window.frame(72_000), page, normalizeSettings({}).widgets, { demo: true })[2];
+test.each(["ram", RAM_PRESSURE_HISTORY] as const)("the grid keeps the full %s header and reading under DEMO", (widget) => {
+  const cols = ["mem.used"];
+  const used = DEMO_RAM_TOTAL * 0.75;
+  const window = windowFor(cols, 1, DEMO_RAM_TOTAL);
+  expect(window.accept(snapshot(1, 1, cols, [used], [[1, used]]), 0)).toBe(true);
+  const frame = window.frame(0);
+  const page = { layout: "grid", slots: ["cpu", "gpu", widget, "power"] } as const;
+  const tile = renderTiles(frame, page, undefined, { demo: true })[2];
   const [, geometry, ...lines] = tile.data.split("\n");
   const [width, , colors] = geometry.split(" ").map(Number);
-  const rows = lines.slice(colors);
-  // The badge covers the left 17 columns; the label and the reading sit right of it in their own inks.
-  expect(width).toBeGreaterThan(17);
-  const inks = new Set(rows.slice(0, 5).flatMap((row) => [...row.slice(17)]));
-  expect(inks.size).toBeGreaterThanOrEqual(3);
+  const header = lines.slice(colors, colors + 5);
+  const readingWidth = 11;
+  expect(width - readingWidth).toBeGreaterThanOrEqual(17);
+  expect(header.map((row) => row.slice(-readingWidth).replace(/[^.l]/g, "#"))).toEqual([
+    "###.###.#..", "..#.#.....#", ".#..###..#.", ".#....#.#..", ".#..###...#",
+  ]);
+  expect(header.map((row) => row.slice(0, 11))).toEqual([
+    "ll...l..l.l", "l.l.l.l.lll", "ll..lll.lll", "l.l.l.l.l.l", "l.l.l.l.l.l",
+  ]);
+  expect(tile).toEqual(renderTiles(frame, page)[2]);
 });
 
 test("DEMO samples fill and advance a named history window", () => {

@@ -301,6 +301,41 @@ test("a failed cue draw leaves the event available for the next successful displ
   }
 });
 
+test("repeated alert draw rejections keep the widget visible until the cue expires", async () => {
+  const app = alertApp({ output: "chime" });
+  try {
+    await import("../src/main?repeated-alert-rejections");
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    const widget = app.display.get(TILE_IDS[0]);
+    expect(widget).toBeDefined();
+    const first = app.displayFrames.length;
+
+    app.holdDraw(Promise.resolve(Response.json({ error: "Draw conflict" }, { status: 409 })));
+    await app.advance(2_000, 3, 0.95);
+    const firstRejectionAt = performance.now();
+    await Bun.sleep(1_000);
+    app.holdDraw(Promise.resolve(Response.json({ error: "Draw rejected" }, { status: 405 })));
+    await app.advance(3_000, 4, 0.95);
+    expect(app.errors).toEqual([
+      "io.github.jsonmartin.busymon: Draw conflict", "io.github.jsonmartin.busymon: Draw rejected",
+    ]);
+    expect(app.displayFrames.slice(first)).toEqual([]);
+    expect(app.display.get(TILE_IDS[0])).toEqual(widget);
+
+    await Bun.sleep(Math.max(0, firstRejectionAt + 3_050 - performance.now()));
+    await app.advance(6_100, 5, 0.95);
+    const updated = app.display.get(TILE_IDS[0]);
+    expect(updated).toBeDefined();
+    expect(updated?.data).not.toEqual(widget?.data);
+    expect(app.displayFrames.slice(first).map(({ size }) => size)).toEqual([1]);
+    expect(app.outputs).toEqual([]);
+    expect(app.audio).toEqual([]);
+  } finally {
+    await app.dispose();
+  }
+});
+
 test("a rejected alert draw cannot retry after the reading clears", async () => {
   const app = alertApp({ output: "chime" });
   const rejected = Promise.withResolvers<Response>();
@@ -337,9 +372,9 @@ test.each([false, true])("a late draw rejection preserves the next first high (r
     await app.advance(4_000, clear + 1, 0.95);
     draw.resolve(Response.json({ error: "Draw conflict" }, { status: 409 }));
     await Bun.sleep(0);
-    expect(app.outputs).toEqual(["clear"]);
+    expect(app.outputs).toEqual([]);
     await app.advance(5_000, clear + 2, 0.95);
-    expect(app.outputs).toEqual(["clear", "pulse", "play"]);
+    expect(app.outputs).toEqual(["pulse", "play"]);
     expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Draw conflict"]);
   } finally {
     draw.resolve(Response.json({ result: "OK" }));

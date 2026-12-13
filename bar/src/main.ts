@@ -229,8 +229,13 @@ function main(): void {
         holdAlertFrame(ALERT_GAP_MS);
       }
     } catch (error) {
-      // A lost reply can follow visible pixels. Only a definite rejection releases cooldown.
-      if (event && !rejected) alerts?.cueStarted(event);
+      if (rejected) {
+        // The previous frame is still on screen after an explicit alert rejection.
+        report(error);
+        return;
+      }
+      // A lost reply can follow visible pixels, so keep the reserved cooldown.
+      if (event) alerts?.cueStarted(event);
       throw error;
     } finally {
       if (event) alerts?.setCueInFlight(undefined);
