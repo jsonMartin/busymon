@@ -744,6 +744,54 @@ test("a visible blink keeps cooldown if its display request times out", async ()
   }
 });
 
+test("a cue request still times out when the firmware's AbortController cannot abort", async () => {
+  const app = alertApp({ output: "chime", cooldown: 60 });
+  const ack = Promise.withResolvers<void>();
+  const original = globalThis.AbortController;
+  // Firmware 1.5.1 defines AbortController with neither signal nor abort().
+  globalThis.AbortController = class {} as typeof AbortController;
+  try {
+    await import("../src/main?stub-abort-controller");
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    app.holdDrawAck(ack.promise);
+    await app.advance(2_000, 3, 0.95);
+    expect(app.outputs).toEqual(["pulse"]);
+    await Bun.sleep(3_050);
+    expect(app.errors).toHaveLength(1);
+    await app.advance(5_100, 4, 0.8);
+    await app.advance(6_100, 5, 0.95);
+    await app.advance(7_100, 6, 0.95);
+    expect(app.pulses).toHaveLength(1);
+    expect(app.audio).toEqual([]);
+  } finally {
+    globalThis.AbortController = original;
+    ack.resolve();
+    await app.dispose();
+  }
+});
+
+test("an ordinary widget draw times out without the SDK calling abort on firmware", async () => {
+  const app = alertApp();
+  const ack = Promise.withResolvers<void>();
+  const original = globalThis.AbortController;
+  globalThis.AbortController = class {} as typeof AbortController;
+  try {
+    app.holdDrawAck(ack.promise);
+    await import("../src/main?widget-draw-timeout");
+    await Bun.sleep(3_100);
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: POST display/draw timed out"]);
+    ack.reject(new Error("Late widget failure"));
+    await app.advance(4_000, 2, 0.8);
+    expect(app.outputs).toContain("clear");
+    expect(app.errors).toHaveLength(1);
+  } finally {
+    globalThis.AbortController = original;
+    ack.resolve();
+    await app.dispose();
+  }
+});
+
 test("a fresh clear silences a pending memory chime and lets the visible blink finish", async () => {
   const app = alertApp({ metric: "mem.pressure.level", output: "chime" });
   const ack = Promise.withResolvers<void>();
@@ -944,6 +992,61 @@ test("a later alert plays its chime while the previous play promise is still pen
     expect(app.errors).toEqual(["io.github.jsonmartin.busymon: Late play rejection"]);
   } finally {
     first.resolve(Response.json({ result: "OK" }));
+    await app.dispose();
+  }
+});
+
+test("a late audio rejection never reaches the error handler after the request times out", async () => {
+  const app = alertApp({ output: "chime" });
+  const playing = Promise.withResolvers<Response>();
+  try {
+    await import("../src/main?late-audio-rejection");
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    app.holdPlay(playing.promise);
+    await app.advance(2_000, 3, 0.95);
+    expect(app.outputs).toEqual(["pulse", "play"]);
+    await Bun.sleep(3_050);
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: POST audio/play timed out"]);
+    const late = Response.json({ error: "Missing chime" }, { status: 404 });
+    playing.resolve(late);
+    await Bun.sleep(0);
+    expect(late.bodyUsed).toBe(false);
+  } finally {
+    playing.resolve(Response.json({ result: "OK" }));
+    await app.dispose();
+  }
+});
+
+test.each([false, true])("a cue acknowledged after its deadline replays neither the cue nor a chime (cancelled %p)", async (cancelled) => {
+  const app = alertApp({ output: "chime", cooldown: 60 });
+  const ack = Promise.withResolvers<void>();
+  try {
+    await import(`../src/main?late-cue-ack-${cancelled}`);
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    app.holdDrawAck(ack.promise);
+    await app.advance(2_000, 3, 0.95);
+    expect(app.outputs).toEqual(["pulse"]);
+    await Bun.sleep(3_050);
+    if (cancelled) {
+      // A settings read after the deadline changes the rule, which cancels the cue.
+      app.setOptions({ threshold: 85 });
+      await app.advance(10_000, 4, 0.95);
+      await Bun.sleep(10);
+    }
+    ack.resolve();
+    await Bun.sleep(10);
+    await app.advance(11_000, 5, 0.95);
+    await Bun.sleep(10);
+    // The page returns on the next poll instead of a second cue hold, and the chime window stays closed.
+    expect(app.display.has(TILE_IDS[0])).toBe(true);
+    expect(app.display.get(TILE_IDS[0])?.timeout).toBeUndefined();
+    expect(app.pulses).toHaveLength(1);
+    expect(app.outputs).not.toContain("play");
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: POST display/draw timed out"]);
+  } finally {
+    ack.resolve();
     await app.dispose();
   }
 });

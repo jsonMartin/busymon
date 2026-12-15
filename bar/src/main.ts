@@ -18,8 +18,9 @@ const TOAST_MS = 1_500;
 const ALERT_CUE_SECONDS = 2;
 const ALERT_CUE_MS = ALERT_CUE_SECONDS * 1_000;
 const ALERT_GAP_MS = 250;
-// Allow 2 s of cue time after acknowledgement plus the SDK's configured 3 s timeout for earlier pixels.
-const ALERT_BACKSTOP_SECONDS = 3 + ALERT_CUE_SECONDS;
+const DEVICE_TIMEOUT_MS = 3_000;
+// Allow 2 s of cue time after acknowledgement plus the 3 s request deadline for earlier pixels.
+const ALERT_BACKSTOP_SECONDS = DEVICE_TIMEOUT_MS / 1_000 + ALERT_CUE_SECONDS;
 const ALERT_CHIME = "sounds/threshold-chime.snd";
 // The 420 ms asset can start after the speaker's 100 ms amplifier warmup.
 const CHIME_WINDOW_MS = 520;
@@ -36,23 +37,36 @@ type AlertCue = {
   fallback: ReturnType<typeof setInterval>;
 };
 
+async function withDeadline<T>(
+  operation: string, request: Promise<T>, check?: (response: T) => Promise<void>,
+): Promise<T> {
+  // Firmware 1.5.1's AbortController has neither signal nor abort(), so stop waiting instead of cancelling.
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    deadline = setTimeout(() => reject(new Error(`${operation} timed out`)), DEVICE_TIMEOUT_MS);
+  });
+  try {
+    const response = await Promise.race([request, timeout]);
+    // Only an on-time reply can change cue or chime state. Its body shares the original deadline.
+    if (check) await Promise.race([check(response), timeout]);
+    return response;
+  } finally {
+    clearTimeout(deadline);
+  }
+}
+
 // Firmware responses lack clone(), and the SDK can retry a rejected cue after cancellation or expiry.
 async function deviceRequest(
   path: string, method: "POST" | "DELETE", body: object, onError: (response: Response) => Promise<void>,
 ): Promise<void> {
-  const controller = new AbortController();
-  const deadline = setTimeout(() => controller.abort(), 3_000);
-  try {
-    const response = await fetch(new Request(`${device.addr}/api/${path}`, {
-      method,
-      headers: { "Content-Type": "application/json", "X-API-Sem-Ver": device.apiSemver || manifest.api_version },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    }));
+  const request = fetch(new Request(`${device.addr}/api/${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", "X-API-Sem-Ver": device.apiSemver || manifest.api_version },
+    body: JSON.stringify(body),
+  }));
+  await withDeadline(`${method} ${path}`, request, async response => {
     if (!response.ok) await onError(response);
-  } finally {
-    clearTimeout(deadline);
-  }
+  });
 }
 
 function clearOwnedDisplay(): Promise<void> {
@@ -118,6 +132,7 @@ function main(): void {
   let stopped = false;
   let pollStarted: number | undefined;
   let draw: Promise<void> | undefined;
+  let widgetTimedOut = false;
   let drawPending = false;
   let alerts: AlertEvaluator | undefined;
   let alertRevision = 0;
@@ -160,12 +175,26 @@ function main(): void {
     return { ...DEMO_OVERLAY, opacity: Math.round(80 - 60 * fade) };
   }
 
+  async function writeWidgets(operation: string, request: Promise<unknown>): Promise<void> {
+    // Unlike a cue, a widget has no firmware expiry. Keep writes ordered even after reporting a timeout.
+    const deadline = setTimeout(() => {
+      widgetTimedOut = true;
+      report(new Error(`${operation} timed out`));
+    }, DEVICE_TIMEOUT_MS);
+    try {
+      await request;
+      widgetTimedOut = false;
+    } finally {
+      clearTimeout(deadline);
+    }
+  }
+
   async function paint(now: number, fadeOnly: boolean): Promise<void> {
     if (stopped || !settings || cue) return;
     cancelFade();
     // Fade only the small overlay between polls, through the same draw queue as page changes.
     if (fadeOnly && demo && displayed?.overlay && !displayUncertain && toastAt === undefined) {
-      await device.DisplayDraw({ application_name, priority: 50, elements: [overlayFrame()] });
+      await writeWidgets("POST display/draw", device.DisplayDraw({ application_name, priority: 50, elements: [overlayFrame()] }));
       return;
     }
     if (displayUncertain) {
@@ -220,7 +249,7 @@ function main(): void {
           throw new Error(body?.error || `Alert draw HTTP ${response.status}`);
         });
       } else {
-        await device.DisplayDraw(frame);
+        await writeWidgets("POST display/draw", device.DisplayDraw(frame));
       }
       if (event && !stopped && revision === alertRevision) {
         const mayChime = alerts?.cueStarted(event);
@@ -248,7 +277,7 @@ function main(): void {
     if (!stopped && (oldCount > tiles.length || clearOverlay)) {
       const ids: string[] = TILE_IDS.slice(tiles.length, oldCount);
       if (clearOverlay) ids.push(DEMO_OVERLAY.id);
-      await device.DisplayClear({ application_name, element_ids: ids });
+      await writeWidgets("DELETE display/draw", device.DisplayClear({ application_name, element_ids: ids }));
     }
   }
 
@@ -307,7 +336,7 @@ function main(): void {
     alertRevision++;
     clearCue();
     // An unacknowledged request may already be playing on the device.
-    if (retireChime()) return device.AudioStop().then(() => {}, report);
+    if (retireChime()) return withDeadline("DELETE audio/play", device.AudioStop()).then(() => {}, report);
   }
 
   function redraw(now = frameAt, fadeOnly = false): void {
@@ -321,9 +350,10 @@ function main(): void {
     draw = paint(now, fadeOnly)
       .catch((error: unknown) => {
         displayUncertain = true;
-        report(error);
+        if (!widgetTimedOut) report(error);
       })
       .finally(() => {
+        widgetTimedOut = false;
         draw = undefined;
         if (drawPending) {
           drawPending = false;
@@ -337,7 +367,7 @@ function main(): void {
     settingsPending = true;
     nextSettingsReadAt = clock() + SETTINGS_REFRESH_MS;
     try {
-      const document = await device.AppsSettingsGet({ app_id: application_name });
+      const document = await withDeadline("GET apps/settings", device.AppsSettingsGet({ app_id: application_name }));
       if (stopped || document.version !== SETTINGS_VERSION) return;
       const first = !settings;
       const next = normalizeSettings(document.values);
