@@ -24,6 +24,8 @@ Keep UTC ranges, generation and sequence across clock changes. Store counts, ext
 
 Size for one day at 1 Hz, minutes through day 30 and hours through day 365. The budget may shorten retention.
 
+Initial baseline for gauges and rates uses p10–p90 of at least 60 complete prior minute means per metric in 24 hours. Flag the last closed host CPU minute only above p90. Exclude gaps and the comparison minute. Use local calendar days, including clock changes. Peak is the highest valid CPU or GPU temperature. Use the worst observed `mem.pressure.level`.
+
 ## Config
 
 `~/Library/Application Support/BusyMon/config.json` is one UTF-8 JSON object for each user:

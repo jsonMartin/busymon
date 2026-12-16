@@ -6,34 +6,34 @@
 One kernel-released exclusive lock SHALL allow at most one sampler per user. Each owner starts a new generation. Fix lock, socket and config paths per user.
 
 #### Scenario: Two starts race
-- **WHEN** a transient start and a login start run at the same time
-- **THEN** exactly one instance samples. The losing login instance waits without sampling, and the losing transient client connects to the winner.
+- **WHEN** login and transient starts race
+- **THEN** one samples. A losing login job waits without sampling. A losing transient client joins the winner.
 
 #### Scenario: The owner crashes
 - **WHEN** the owner process dies
-- **THEN** a waiting instance takes the lock and starts a new generation, and clients discard their cursors and subscribe again.
+- **THEN** a waiter takes the lock with a new generation. Clients drop cursors and resubscribe.
 
 ### Requirement: Legacy companion and consent
 The service SHALL suspend sampling and USB on legacy jobs, competing collectors or ambiguity. Report conflicts locally. Require explicit user action to register, enable, replace or remove login jobs or stop legacy jobs. Stop the new owner before restoring prior job state on authorized rollback.
 
 #### Scenario: A legacy KeepAlive job is running
-- **WHEN** an incompatible legacy job loads before or after startup, another process holds the Bar listener, or a probe result is unknown
-- **THEN** the service suspends native reads and USB serving and reports the conflict to clients. It checks again with backoff and does not exit.
+- **WHEN** a legacy job loads at any time, the port is occupied or a probe is inconclusive
+- **THEN** pause reads and USB, report conflict and retry with backoff without exiting.
 
 #### Scenario: Roll back
 - **WHEN** the user stops the service and re-enables the legacy job
 - **THEN** the Bar resumes its feed from the legacy companion, and the config file is unchanged.
 
 ### Requirement: Sole native reader
-Only the owner SHALL read native sources. It SHALL keep the existing readers and their mappings, with macmon 0.12.2 behind one adapter. Each tick SHALL have one reserved GPU window with the direct IOAccelerator read first and macmon’s implicit read immediately after it. Clients SHALL never trigger another read.
+Only the owner SHALL run existing native readers and mappings. Wrap macmon 0.12.2 in one adapter. Reserve each GPU window for IOAccelerator followed immediately by macmon’s implicit read. Clients never trigger reads.
 
-#### Scenario: A client asks for a fresh value
+#### Scenario: Snapshot
 - **WHEN** a client asks for current values
-- **THEN** it receives the latest stored batch, and no reader runs outside the 1 Hz tick.
+- **THEN** return the latest batch without extra reads.
 
 #### Scenario: macmon reports negative power
 - **WHEN** a tick's macmon result has negative CPU, GPU or ANE watts
-- **THEN** those values are null in the batch and in the Bar rows, and zero readings stay zero.
+- **THEN** emit null in batches and Bar rows. Keep zeros.
 
 ### Requirement: Batched monotonic samples
 The owner SHALL publish one batch per second with sequence increasing by one, sleep-inclusive monotonic time and one value per descriptor. Keep each capture time and UTC generation start. Expire fields independently to null (missing). Zero is measured. Reset rate baselines on wake, source change or reset.
@@ -43,11 +43,11 @@ The owner SHALL publish one batch per second with sequence increasing by one, sl
 - **THEN** the next batch's monotonic time shows the gap, and the Bar rows omit the missed ticks.
 
 ### Requirement: Descriptors and extensions
-Each descriptor SHALL give the metric's ID, name, unit, attributes, optional maximum, availability, timing and kind (gauge, rate or category). IDs SHALL pass the existing validator. Built-in IDs SHALL NOT start with `ext.`, which is reserved for out-of-tree extension scopes. Reject collisions and changed meanings under existing IDs. Clients SHALL ignore unknown IDs. Preserve `cpu` and `gpu` as ratios (`1`), `mem.used` in `By`, `disk.0.r` in `By/s` and `power.ane` in `W`.
+Descriptors SHALL include ID, name, unit, attributes, optional maximum, availability, timing and kind (gauge, rate or category). Apply the existing ID validator. Reserve `ext.` for out-of-tree extensions. Reject collisions and changed meanings. Clients ignore unknown IDs. Preserve `cpu` and `gpu` as ratios (`1`), `mem.used` in `By`, `disk.0.r` in `By/s` and `power.ane` in `W`.
 
-#### Scenario: An extension collides with an existing metric
-- **WHEN** a registration changes the unit or meaning of an existing ID or claims another namespace
-- **THEN** reject the registration and keep the original descriptor active.
+#### Scenario: Collision
+- **WHEN** a registration changes units or meaning or claims another namespace
+- **THEN** reject it and keep the original descriptor.
 
 #### Scenario: A sensor is absent
 - **WHEN** a Mac lacks a fan or a power sensor
@@ -60,9 +60,9 @@ Use only a same-user local socket. Peers SHALL first negotiate the highest commo
 - **WHEN** a peer offers no version the service supports, runs as another user, or sends an oversize or malformed frame
 - **THEN** the service refuses or closes that connection without reading an oversize body, and other clients and sampling continue.
 
-#### Scenario: A client requests an unknown scope
+#### Scenario: Scope refusal
 - **WHEN** a client requests an unknown scope or lacks its explicit grant
-- **THEN** the service refuses that request and ordinary subscriptions continue.
+- **THEN** deny it without interrupting ordinary subscriptions.
 
 ### Requirement: Bounded delivery
 Each subscriber SHALL have a bounded queue. No subscriber SHALL block sampling or the Bar feed. The service SHALL publish descriptors before the first batch.
@@ -72,7 +72,7 @@ Each subscriber SHALL have a bounded queue. No subscriber SHALL block sampling o
 - **THEN** drop its oldest batches, send one skipped-range notice and allow paged recovery with gaps for expired batches.
 
 ### Requirement: Unchanged Bar feed
-Only the active user's service SHALL serve `GET /v2/metrics` and `GET /v2/samples` with unchanged bytes, validation and status codes. Bind TCP only after Bar verification on `10.0.4.21:47210` for `10.0.4.20`. Close on failed revalidation. Exclude extension data.
+Only the active user's service SHALL serve `GET /v2/metrics` and `GET /v2/samples` with unchanged bytes, validation and status codes. Bind TCP only after Bar verification on `10.0.4.21:47210` for `10.0.4.20`. Close on failed revalidation. Exclude extension data and all identities, including process and app names.
 
 #### Scenario: User switch
 - **WHEN** the active user changes or becomes unknown
@@ -94,7 +94,7 @@ The CLI SHALL print status, catalogue, snapshots and windows as JSON and stream 
 - **THEN** it starts the selected transient owner when safe, or reports the conflict. The transient owner exits after the last client unless recording is enabled.
 
 ### Requirement: Recording choice
-The service SHALL gate only new disk history on explicit opt-in via shared `settings.history_recording` (default off). First interactive CLI/TUI onboarding while undecided SHALL recommend recording without preselection and explain stored system metrics, local storage path and disk cap. Settings SHALL offer this choice anytime, recording status, disk use, span, cap and separate delete.
+The service SHALL gate new disk history on explicit opt-in via `settings.history_recording` (default off). First interactive CLI/TUI onboarding while undecided SHALL recommend recording without preselection and explain stored system metrics, local storage path and disk cap. Settings SHALL offer this choice anytime, recording status, disk use, span, cap and separate delete.
 
 #### Scenario: Decision
 - **WHEN** the key is absent
@@ -138,12 +138,19 @@ The local API SHALL serve the entire retained system range to verified same-user
 - **WHEN** start ≥ end, resolution is unsupported, page limits are exceeded or an ID is unknown or under `ext.`
 - **THEN** return a typed refusal.
 
-### Requirement: Compatible terminal defaults
-New CLI/TUI views SHALL default to 60 live seconds with an override and show typical ranges from recorded data when available. Preserve existing CLI, companion and Bar behavior.
+### Requirement: Recorded context
+Only after opt-in, the local history API SHALL provide usual bands for live charts, today's observed peak temperature and worst memory pressure since local midnight, and a host-only “busier than usual” flag. Show the daily summary, live chart bands and menu bar flag. Defer Bar delivery until an explicit capability request preserves v2. Only local views may add a top app name without drill-down, pending retention approval. Never include it in the API.
 
-#### Scenario: Baselines
-- **WHEN** recorded coverage is insufficient
-- **THEN** mark the baseline unavailable and keep live values visible.
+#### Scenario: Today
+- **WHEN** a local day starts
+- **THEN** reset daily extrema. Label partial coverage and unavailable sensors. Exclude stale values from the flag.
+
+#### Scenario: Missing context
+- **WHEN** recording is off, data is erased or coverage is inadequate
+- **THEN** suppress affected context, show gaps and preserve live readings.
+
+### Requirement: Compatible terminal defaults
+New CLI/TUI views SHALL default to 60 live seconds with an override and show available context. Preserve existing CLI, companion and Bar behavior.
 
 #### Scenario: Concurrent views
 - **WHEN** opening a terminal during Bar rotation
@@ -158,14 +165,14 @@ Terminal and native clients SHALL share `~/Library/Application Support/BusyMon/c
 
 #### Scenario: Missing or partial file
 - **WHEN** the file is absent or omits a setting
-- **THEN** readers default missing settings and preserve the stored revision. An absent file starts at revision 0 without creating a file.
+- **THEN** default missing keys. Keep revision or use 0 for absent files without creating them.
 
 ### Requirement: Compatible preferences
-Readers SHALL migrate supported older schemas in memory. Unsupported versions, malformed files and duplicate keys SHALL produce defaults and an error without modifying the file. Writers SHALL preserve unknown keys at every depth. Clients SHALL ignore unrecognized `ext.` out-of-tree extension keys while preserving their values and types.
+Readers SHALL migrate supported older schemas in memory. Unsupported versions, malformed files and duplicate keys SHALL produce defaults and an error without modifying the file. Ignore but preserve unknown keys, types and values at every depth, including `ext.` out-of-tree extension keys.
 
 #### Scenario: Unknown data survives a write
-- **WHEN** a client changes `temperature_unit` in a file that holds unknown nested keys and an `ext.` object with an integer, a string and an array
-- **THEN** the written file keeps those values with the same JSON types and the same numeric text.
+- **WHEN** `temperature_unit` changes beside unknown nested keys and `ext.` integers, strings and arrays
+- **THEN** preserve values, JSON types and numeric text.
 
 #### Scenario: Older supported schema
 - **WHEN** a reader has an explicit migration from the stored version
@@ -180,7 +187,7 @@ Readers SHALL migrate supported older schemas in memory. Unsupported versions, m
 - **THEN** the file, the revision and any stale-writer result match a direct write.
 
 ### Requirement: Safe config writes
-Each write SHALL take an exclusive lock and reread the file under that lock. It SHALL reject a stale writer, merge changes that do not conflict, and replace the file atomically. Readers and writers SHALL refuse symlinks and files that are not regular files.
+Writers SHALL reread under exclusive lock, reject stale edits, merge disjoint changes and replace atomically. Refuse symlinks and nonregular files on read and write.
 
 #### Scenario: Concurrent writers
 - **WHEN** two clients write from the same revision

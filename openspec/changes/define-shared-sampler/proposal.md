@@ -2,12 +2,12 @@
 
 ## Why
 
-GPU reads reset the window. Share one sampler and avoid lost settings edits.
+Share one GPU window and prevent lost edits.
 
 ## What Changes
 
 - One locked 1 Hz service owns native reads, including macmon 0.12.2.
-- Use a versioned local protocol for live readings and opt-in system history.
+- Expose live data and opt-in history via versioned local IPC.
 - Build JSON CLI and ratatui TUI alongside native migration with shared settings.
 
 ## Capabilities
@@ -18,11 +18,11 @@ GPU reads reset the window. Share one sampler and avoid lost settings edits.
 
 ## Supersedes
 
-Replace sessions and bindings in `extract-busymon-core` with one service per user. One clock replaces supplemental schedules. Keep batching, descriptors, gaps, `ext.`, lag reporting and release pins. Omit process measurements and extra USB queries.
+Replace `extract-busymon-core` sessions, bindings and schedules with one service and clock per user. Keep release pins. Omit process sampling and extra USB queries.
 
 ## Impact
 
-Preserve all current behavior, including installed commands, synthetic mode, Bar installation and the verified USB format.
+Preserve installed commands, synthetic mode, Bar setup and USB format.
 
 ## Non-goals
 
@@ -34,7 +34,8 @@ Preserve all current behavior, including installed commands, synthetic mode, Bar
 
 ## Open questions
 
-- How do clients discover the socket?
-- Which shared container or service path can sandboxed clients use for discovery and settings?
+- How do clients discover the socket and reach settings under sandbox restrictions?
 - What frame and queue bounds fit the largest catalogue fixture?
 - Does the ratatui proof pass on supported terminals?
+- How can capable Bars request a host-only busy flag without changing existing v2 bytes?
+- May local clients retain one daily top app under explicit consent?
