@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::error::Error;
 use std::io::{self, Read, Write};
-use std::net::{IpAddr, Shutdown, TcpListener, TcpStream};
+use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
 use std::sync::Mutex;
 use std::thread;
@@ -49,21 +49,37 @@ fn listen_once(history: &Mutex<History>) -> Result<(), Box<dyn Error>> {
     listener.set_nonblocking(true)?;
     eprintln!("BusyMon listening on {HOST}:{PORT} for {BAR}");
 
-    let mut recheck_at = Instant::now() + USB_RECHECK;
-    let mut local_check_at = Instant::now() + LOCAL_RECHECK;
+    accept_loop(
+        history,
+        || listener.accept(),
+        || link.verify_bar(),
+        || link.confirm_local(),
+        Instant::now,
+    )
+}
+
+fn accept_loop(
+    history: &Mutex<History>,
+    mut accept: impl FnMut() -> io::Result<(TcpStream, SocketAddr)>,
+    verify_bar: impl Fn() -> Result<(), usb::LinkError>,
+    confirm_local: impl Fn() -> Result<(), Box<dyn Error>>,
+    now: impl Fn() -> Instant,
+) -> Result<(), Box<dyn Error>> {
+    let mut recheck_at = now() + USB_RECHECK;
+    let mut local_check_at = now() + LOCAL_RECHECK;
     loop {
-        if Instant::now() >= recheck_at {
-            link.verify_bar()?;
-            recheck_at = Instant::now() + USB_RECHECK;
+        if now() >= recheck_at {
+            verify_bar()?;
+            recheck_at = now() + USB_RECHECK;
         }
-        if Instant::now() >= local_check_at {
-            link.confirm_local()?;
-            local_check_at = Instant::now() + LOCAL_RECHECK;
+        if now() >= local_check_at {
+            confirm_local()?;
+            local_check_at = now() + LOCAL_RECHECK;
         }
 
-        match listener.accept() {
+        match accept() {
             Ok((mut stream, peer)) => {
-                let _ = serve_one(&mut stream, peer.ip(), history, || link.confirm_local());
+                let _ = serve_one(&mut stream, peer.ip(), history, &confirm_local);
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => thread::sleep(POLL_INTERVAL),
             Err(error)
@@ -389,6 +405,73 @@ mod tests {
             assert_eq!(
                 parse_head(request("GET", target, "").as_bytes()),
                 Err("404 Not Found")
+            );
+        }
+    }
+
+    #[test]
+    fn accept_loop_retries_transient_errors_serves_a_request_and_returns_fatal_errors() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        client
+            .write_all(request("GET", "/v2/metrics", "").as_bytes())
+            .unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        let mut events = [
+            Err(io::ErrorKind::Interrupted.into()),
+            Err(io::ErrorKind::ConnectionAborted.into()),
+            Err(io::ErrorKind::WouldBlock.into()),
+            Ok((stream, (BAR, 1).into())),
+            Err(io::ErrorKind::PermissionDenied.into()),
+        ]
+        .into_iter();
+        let start = Instant::now();
+        let confirmations = std::cell::Cell::new(0);
+        let error = accept_loop(
+            &Mutex::new(History::new(100)),
+            || events.next().unwrap(),
+            || panic!("USB recheck was not due"),
+            || {
+                confirmations.set(confirmations.get() + 1);
+                Ok(())
+            },
+            || start,
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<io::Error>().unwrap().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(confirmations.get(), 1);
+        let mut reply = String::new();
+        client.read_to_string(&mut reply).unwrap();
+        assert!(reply.starts_with("HTTP/1.1 200 OK\r\n"));
+    }
+
+    #[test]
+    fn accept_loop_stops_before_accepting_again_when_a_link_check_fails() {
+        for delay in [LOCAL_RECHECK, USB_RECHECK] {
+            let start = Instant::now();
+            let now = std::cell::Cell::new(start);
+            let error = accept_loop(
+                &Mutex::new(History::new(100)),
+                || {
+                    assert_eq!(now.get(), start, "accepted after link loss");
+                    now.set(start + delay);
+                    Err(io::ErrorKind::Interrupted.into())
+                },
+                || Err(usb::LinkError::Mismatch("USB changed")),
+                || Err("local link changed".into()),
+                || now.get(),
+            )
+            .unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                if delay == LOCAL_RECHECK {
+                    "local link changed"
+                } else {
+                    "USB changed"
+                }
             );
         }
     }
