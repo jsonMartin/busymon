@@ -19,20 +19,9 @@ Reading GPU statistics can restart the measurement window, including when macmon
 
 - `shared-sampler`: the service, its protocol and clients, the Bar feed and shared preferences.
 
-### Modified Capabilities
-
-None.
-
 ## Supersedes
 
-This proposal supersedes parts of `extract-busymon-core`.
-
-- One service per user and its lock replace per-host measurement sessions and in-process client bindings.
-- The same lock replaces competing GPU readers that handed ownership between them.
-- The 1 Hz clock replaces supplemental schedulers. Separate process measurements are outside this change.
-- The unchanged `/v2` feed replaces the opt-in extra metrics query.
-
-Its rules for batching, descriptors, missing values, the `ext.` prefix and lag carry over here. Release pinning is unaffected.
+This change replaces the sessions and client bindings in `extract-busymon-core` with one locked service per user. One 1 Hz clock replaces supplemental schedules. Keep batching, descriptors, gaps, the `ext.` prefix, lag and release pins. Omit process measurements and extra USB queries.
 
 ## Impact
 

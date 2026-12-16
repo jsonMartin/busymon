@@ -2,7 +2,7 @@
 
 ## Ownership
 
-Use one selected installation, one user login job and one protected lock at `~/Library/Application Support/BusyMon/sampler.lock`. Resolve the chosen executable through its verified installation, never an arbitrary PATH entry. Open the lock without following symlinks, then acquire an exclusive nonblocking flock before discovery or sampling. A login owner can wait without collecting. A losing transient start connects to the winner. Each acquisition creates a fresh generation. Never unlink a live lock.
+Each installation owns distinct command paths and has one updater. Select one executable, one user login job and one protected lock at `~/Library/Application Support/BusyMon/sampler.lock`. Resolve the chosen executable through its verified installation, never an arbitrary PATH entry. Open the lock without following symlinks, then acquire an exclusive nonblocking flock before discovery or sampling. A login owner can wait without collecting. A losing transient start connects to the winner. Each acquisition creates a fresh generation. Never unlink a live lock.
 
 Check legacy jobs, running companions and the USB listener before starting, on takeover and while collecting. A loaded legacy job can restart even when idle. If ownership is uncertain, suspend native reads and USB serving and expose only local conflict status. Recheck with backoff. A legacy binary ignores this lock, so detection cannot prevent all races. Require a consented migration or refuse coexistence. Preserve the previous installation and job state for rollback.
 
@@ -21,7 +21,7 @@ Values that are not finite become null, never zero.
 
 ## Protocol
 
-The service listens on a Unix socket for each user, in a user-owned directory with mode 0700. Check owner, path and peer identity in both directions. The user ID alone grants no extension access. The negotiation frame has a fixed 4 KiB ceiling. A frame is a 4-byte big-endian length followed by UTF-8 JSON. The service checks the length before it reads the body. The client's first frame lists the versions it supports. The service answers with the highest version both support, its generation, capabilities, units, granted scopes and limits, or with a typed refusal.
+The service listens on a Unix socket for each user, in a user-owned directory with mode 0700. Check owner, path and peer identity in both directions. A matching user ID or signature alone grants no extension access. Require explicit scope grants. Keep extension data out of the host ring and diagnostics. Enforce separate expiry even when disconnected. The negotiation frame has a fixed 4 KiB ceiling. A frame is a 4-byte big-endian length followed by UTF-8 JSON. The service checks the length before it reads the body. The client's first frame lists the versions it supports. The service answers with the highest version both support, its generation, capabilities, units, granted scopes and limits, or with a typed refusal.
 
 Support status, catalogue, snapshot, window, subscribe and preference operations. Deliver descriptors before data. A window message reads pages from the 600-sample ring. Serve Bar data only for the verified active user, even across login switches. Each subscriber has a bounded queue. When the queue fills, the service drops that subscriber's oldest batches and sends one lag notice with the skipped sequence range.
 
@@ -57,4 +57,4 @@ Preserve unknown keys, JSON types and numeric text at every depth. Reject duplic
 
 ## Clients
 
-The CLI prints status, catalogue and windows as JSON. The TUI renders the same data with ratatui. Before building the TUI, prove 1 Hz redraw, resize handling and terminal restoration after a panic.
+The CLI prints status, catalogue, snapshots and windows as JSON. Streams use one JSON object per line. Send diagnostics to stderr. The TUI renders the same data with ratatui. Before building the TUI, prove 1 Hz redraw, resize handling and terminal restoration after a panic.

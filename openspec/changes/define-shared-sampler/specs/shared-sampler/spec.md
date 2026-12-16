@@ -61,7 +61,7 @@ Clients SHALL reach the service only through a local socket for each user, which
 - **THEN** the service refuses or closes that connection without reading an oversize body, and other clients and sampling continue.
 
 #### Scenario: A client requests an unknown scope
-- **WHEN** a client requires an unadvertised extension
+- **WHEN** a client requests an unknown scope or lacks its explicit grant
 - **THEN** the service refuses that request and ordinary subscriptions continue.
 
 ### Requirement: Bounded delivery
@@ -83,7 +83,7 @@ The service SHALL serve `GET /v2/metrics` and `GET /v2/samples` byte for byte as
 - **THEN** no TCP listener exists, and local sampling continues.
 
 ### Requirement: Standalone clients
-A free CLI SHALL print status, catalogue and windows as JSON, and a TUI SHALL render live values. Both SHALL work offline through the same protocol without hardware, an account or an installed login job.
+A free CLI SHALL print status, catalogue, snapshots and windows as JSON and stream newline-delimited JSON, and a TUI SHALL render live values. Both SHALL work offline through the same protocol without hardware, an account or an installed login job.
 
 #### Scenario: No service is running
 - **WHEN** a client starts and no owner is running
