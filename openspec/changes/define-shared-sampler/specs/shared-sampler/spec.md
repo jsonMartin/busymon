@@ -1,0 +1,131 @@
+# Shared sampler
+
+## ADDED Requirements
+
+### Requirement: One sampler per user
+The system SHALL run at most one sampler owner per user. An exclusive lock SHALL choose the owner, and the kernel SHALL release it when the owner exits. Each new owner SHALL start a new generation. The lock, socket and config paths SHALL be fixed for each user.
+
+#### Scenario: Two starts race
+- **WHEN** a transient start and a login start run at the same time
+- **THEN** exactly one instance samples. The losing login instance waits without sampling, and the losing transient client connects to the winner.
+
+#### Scenario: The owner crashes
+- **WHEN** the owner process dies
+- **THEN** a waiting instance takes the lock and starts a new generation, and clients discard their cursors and subscribe again.
+
+### Requirement: Legacy companion and consent
+The service SHALL suspend sampling and USB serving if an incompatible job is loaded, a legacy collector runs or detection is ambiguous. Local conflict reporting stays available. No service or client SHALL register, enable, replace or remove a login job, or stop a legacy job, without explicit user action. An authorized rollback SHALL stop the new owner before restoring the previous job state.
+
+#### Scenario: A legacy KeepAlive job is running
+- **WHEN** an incompatible legacy job loads before or after startup, another process holds the Bar listener, or a probe result is unknown
+- **THEN** the service suspends native reads and USB serving and reports the conflict to clients. It checks again with backoff and does not exit.
+
+#### Scenario: Roll back
+- **WHEN** the user stops the service and re-enables the legacy job
+- **THEN** the Bar resumes its feed from the legacy companion, and the config file is unchanged.
+
+### Requirement: Sole native reader
+Only the owner SHALL read native sources. It SHALL keep the existing readers and their mappings, with macmon 0.12.2 behind one adapter. Each tick SHALL have one reserved GPU window with the direct IOAccelerator read first and macmon’s implicit read immediately after it. Clients SHALL never trigger another read.
+
+#### Scenario: A client asks for a fresh value
+- **WHEN** a client asks for current values
+- **THEN** it receives the latest stored batch, and no reader runs outside the 1 Hz tick.
+
+#### Scenario: macmon reports negative power
+- **WHEN** a tick's macmon result has negative CPU, GPU or ANE watts
+- **THEN** those values are null in the batch and in the Bar rows, and zero readings stay zero.
+
+### Requirement: Batched monotonic samples
+The owner SHALL sample once per second and publish one batch per tick. Each batch SHALL carry a sequence number that rises by one, a monotonic time that includes sleep, and one value per descriptor. Each field SHALL retain its original capture time. Expired fields become null independently. Rates restart with a fresh baseline after wake, source changes or resets. Each generation SHALL carry its start time in UTC. Null SHALL mean no reading, and zero SHALL mean a measured zero.
+
+#### Scenario: The Mac sleeps
+- **WHEN** the Mac sleeps for a minute and wakes
+- **THEN** the next batch's monotonic time shows the gap, and the Bar rows omit the missed ticks.
+
+### Requirement: Descriptors and extensions
+Each descriptor SHALL give the metric's ID, name, unit, attributes, availability and timing. IDs SHALL pass the existing validator. Built-in IDs SHALL NOT start with `ext.`, which is reserved for out-of-tree extension scopes. Reject collisions and changed meanings under existing IDs. Clients SHALL ignore unknown IDs. Preserve `cpu` and `gpu` as ratios (`1`), `mem.used` in `By`, `disk.0.r` in `By/s` and `power.ane` in `W`.
+
+#### Scenario: An extension collides with an existing metric
+- **WHEN** a registration changes the unit or meaning of an existing ID or claims another namespace
+- **THEN** reject the registration and keep the original descriptor active.
+
+#### Scenario: A sensor is absent
+- **WHEN** a Mac lacks a fan or a power sensor
+- **THEN** its descriptor reports it as unavailable or unsupported, and its values are null, never zero.
+
+### Requirement: Versioned local protocol
+Clients SHALL reach the service only through a local socket for each user, which admits only peers under the service's user ID. The first exchange SHALL settle on the highest version both sides support, or return a typed refusal. Before subscribing, clients SHALL discover limits and capabilities. Unknown optional fields may be ignored. Refuse unsupported required capabilities and unauthorized scopes. Frames SHALL be length-prefixed and bounded in size.
+
+#### Scenario: Incompatible or hostile peer
+- **WHEN** a peer offers no version the service supports, runs as another user, or sends an oversize or malformed frame
+- **THEN** the service refuses or closes that connection without reading an oversize body, and other clients and sampling continue.
+
+#### Scenario: A client requests an unknown scope
+- **WHEN** a client requires an unadvertised extension
+- **THEN** the service refuses that request and ordinary subscriptions continue.
+
+### Requirement: Bounded delivery
+Each subscriber SHALL have a bounded queue. No subscriber SHALL block sampling or the Bar feed. The service SHALL publish descriptors before the first batch.
+
+#### Scenario: A subscriber stalls
+- **WHEN** a client stops reading
+- **THEN** the service drops that client's oldest queued batches and sends one lag notice with the skipped range. The client can recover retained batches in pages and sees older missing ranges as gaps.
+
+### Requirement: Unchanged Bar feed
+The service SHALL serve `GET /v2/metrics` and `GET /v2/samples` byte for byte as the current companion does, with the same validation and status codes. It SHALL serve them only on `10.0.4.21:47210`, to peer `10.0.4.20`, after the Bar is verified. It SHALL bind no TCP listener before verification, close it on failed revalidation and keep out-of-tree extension data off USB.
+
+#### Scenario: Same inputs, same bytes
+- **WHEN** the current companion and the service receive identical synthetic batches, epoch and clock
+- **THEN** their responses match byte for byte at steps 1 and 5 with 72 slots. This covers the 600-sample ring, `after` cursors, gaps, `missing`, `age` and the 48-ID client limit without adding a server cap. Keep `cur` at the latest one-second sample and average available values in closed five-second buckets.
+
+#### Scenario: The Bar is not verified
+- **WHEN** the USB link is absent or verification fails
+- **THEN** no TCP listener exists, and local sampling continues.
+
+### Requirement: Standalone clients
+A free CLI SHALL print status, catalogue and windows as JSON, and a TUI SHALL render live values. Both SHALL work offline through the same protocol without hardware, an account or an installed login job.
+
+#### Scenario: No service is running
+- **WHEN** a client starts and no owner is running
+- **THEN** it starts the selected transient owner when safe, or reports the conflict. The transient owner exits after the last client disconnects unless continuous collection is enabled.
+
+### Requirement: Shared config file
+The TUI and the native client SHALL share `~/Library/Application Support/BusyMon/config.json`. The UTF-8 JSON object SHALL have integer `schema_version` 1, a `revision` integer that increments on each successful write, and a `settings` object. Invalid known values SHALL read as defaults and be rejected on write. Clients unable to access the file SHALL use the same operations through the authorized service or report unavailability without creating another file.
+
+#### Scenario: Missing or partial file
+- **WHEN** the file is absent or omits a setting
+- **THEN** readers default missing settings and preserve the stored revision. An absent file starts at revision 0 without creating a file.
+
+### Requirement: Compatible preferences
+Readers SHALL migrate supported older schemas in memory. Unsupported versions, malformed files and duplicate keys SHALL produce defaults and an error without modifying the file. Writers SHALL preserve unknown keys at every depth. Clients SHALL ignore unrecognized `ext.` out-of-tree extension keys while preserving their values and types.
+
+#### Scenario: Unknown data survives a write
+- **WHEN** a client changes `temperature_unit` in a file that holds unknown nested keys and an `ext.` object with an integer, a string and an array
+- **THEN** the written file keeps those values with the same JSON types and the same numeric text.
+
+#### Scenario: Older supported schema
+- **WHEN** a reader has an explicit migration from the stored version
+- **THEN** reading alone leaves the original intact. The next successful write saves the migrated document and the requested edit together.
+
+#### Scenario: Newer schema
+- **WHEN** a client reads a file with `schema_version` 2
+- **THEN** it uses the defaults, reports the version, and leaves the file byte for byte unchanged.
+
+#### Scenario: Sandboxed client
+- **WHEN** a sandboxed client writes a setting through the service
+- **THEN** the file, the revision and any stale-writer result match a direct write.
+
+### Requirement: Safe config writes
+Each write SHALL take an exclusive lock and reread the file under that lock. It SHALL reject a stale writer, merge changes that do not conflict, and replace the file atomically. Readers and writers SHALL refuse symlinks and files that are not regular files.
+
+#### Scenario: Concurrent writers
+- **WHEN** two clients write from the same revision
+- **THEN** changes to different keys both apply, one after the other. A writer whose key changed since it read the file is rejected as stale, and it can reread the file and retry.
+
+#### Scenario: Interrupted write
+- **WHEN** a writer is killed at any point
+- **THEN** the file holds either the complete previous document or the complete new one.
+
+#### Scenario: Symlinked file
+- **WHEN** the config file or its directory is a symlink
+- **THEN** the read reports an error, and no write follows the link.
