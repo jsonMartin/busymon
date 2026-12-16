@@ -22,9 +22,9 @@ Prefix UTF-8 JSON with a four-byte big-endian length. Check it before allocation
 
 ## Local system history
 
-Store only system batches in owner-only files, separate from config and the ring. Preserve UTC capture ranges, generation and sequence across clock changes. Keep counts and extrema with gauge or rate means, and durations per state for categories. Never average category codes. Return actual resolution and coverage. Page results within negotiated bounds. Reserve space for indexes, journals and compaction before accepting writes. Report unavailable intervals separately from measured zero. A history read never starts sampling.
+Keep UTC ranges, generation and sequence across clock changes. Store counts, extrema and means for gauges and rates, durations per state for categories. Include indexes, journals and compaction in the budget. Bound the writer queue.
 
-Initial sizing assumes one day at 1 Hz, minute buckets through day 30 and hourly through day 365. A 256 MiB budget can shorten retention. These are sizing assumptions, not guaranteed durations.
+Size for one day at 1 Hz, minutes through day 30 and hours through day 365. The budget may shorten retention.
 
 ## Config
 
@@ -38,6 +38,7 @@ Initial sizing assumes one day at 1 Hz, minute buckets through day 30 and hourly
 
 | Setting | Type | Default | Valid values |
 | --- | --- | --- | --- |
+| `history_mib` | integer | 256 | 1–4096 MiB. Zero stops writes and clears history after confirmation. |
 | `temperature_unit` | string | `"celsius"` | `"celsius"`, `"fahrenheit"` |
 
 `revision` runs from 0 to 2^53 − 1. Adding an optional setting with a default keeps schema 1. Changing a setting's type or meaning needs a new schema version and a pure, ordered migration step. A reader migrates in memory, and only the next successful write stores the migrated form.

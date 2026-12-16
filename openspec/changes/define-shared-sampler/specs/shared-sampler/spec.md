@@ -43,7 +43,7 @@ The owner SHALL sample once per second and publish one batch per tick. Each batc
 - **THEN** the next batch's monotonic time shows the gap, and the Bar rows omit the missed ticks.
 
 ### Requirement: Descriptors and extensions
-Each descriptor SHALL give the metric's ID, name, unit, attributes, availability and timing. IDs SHALL pass the existing validator. Built-in IDs SHALL NOT start with `ext.`, which is reserved for out-of-tree extension scopes. Reject collisions and changed meanings under existing IDs. Clients SHALL ignore unknown IDs. Preserve `cpu` and `gpu` as ratios (`1`), `mem.used` in `By`, `disk.0.r` in `By/s` and `power.ane` in `W`.
+Each descriptor SHALL give the metric's ID, name, unit, attributes, optional maximum, availability, timing and kind (gauge, rate or category). IDs SHALL pass the existing validator. Built-in IDs SHALL NOT start with `ext.`, which is reserved for out-of-tree extension scopes. Reject collisions and changed meanings under existing IDs. Clients SHALL ignore unknown IDs. Preserve `cpu` and `gpu` as ratios (`1`), `mem.used` in `By`, `disk.0.r` in `By/s` and `power.ane` in `W`.
 
 #### Scenario: An extension collides with an existing metric
 - **WHEN** a registration changes the unit or meaning of an existing ID or claims another namespace
@@ -86,33 +86,37 @@ The service SHALL serve `GET /v2/metrics` and `GET /v2/samples` byte for byte as
 The CLI SHALL print status, catalogue, snapshots and windows as JSON and stream newline-delimited JSON, and a TUI SHALL render live values. Both SHALL work offline through the same protocol without hardware, an account or an installed login job.
 
 #### Scenario: No service is running
-- **WHEN** a client starts and no owner is running
+- **WHEN** a live client starts without an owner
 - **THEN** it starts the selected transient owner when safe, or reports the conflict. The transient owner exits after the last client disconnects unless continuous collection is enabled.
 
 ### Requirement: Local system history
-The daemon SHALL persist sampled system history locally, roll older data into coarser tiers and evict oldest data within a configurable disk budget. It SHALL support erase, including pending batches and rollups. History failures SHALL leave live collection intact.
+The service SHALL persist only built-in system samples in local owner-only files, excluding process identities and `ext.` data. It SHALL roll up older data and evict oldest buckets within `settings.history_mib`. Writes SHALL never delay sampling or USB. Erase and budget changes SHALL require explicit user confirmation separate from read access.
 
-#### Scenario: Storage pressure and erase
-- **WHEN** the budget shrinks or disk writes fail
-- **THEN** bound storage or suspend writes and report gaps without blocking the Bar.
+#### Scenario: Storage pressure
+- **WHEN** the budget shrinks or writes stall or fail
+- **THEN** bound storage or suspend writes and report gaps.
 
-#### Scenario: Erasure survives interruption
-- **WHEN** the user erases history
-- **THEN** no prior sample returns in persisted history after a restart or late flush.
+#### Scenario: Erase
+- **WHEN** the user confirms full erasure
+- **THEN** clear stored samples, rollups and queued batches. No restart or late flush restores them.
 
 ### Requirement: History ranges
-The local API SHALL accept a UTC range [start, end), resolution and metric IDs. Authorized clients, including out-of-tree extension clients under `ext.`, SHALL use this same API for all retained system history. Preserve live units, availability, nulls and gaps.
+The local API SHALL serve the entire retained system range to verified same-user readers including out-of-tree clients, with live units, availability, nulls and gaps. Requests specify UTC [start, end), resolution and metric IDs. Without an owner return unavailable without starting collection.
 
-#### Scenario: A range spans tiers
+#### Scenario: Mixed tiers
 - **WHEN** requested detail has expired
-- **THEN** return available buckets at their actual resolution with coverage and gaps, without inventing samples.
+- **THEN** page available buckets with actual resolution and coverage. Never invent samples.
+
+#### Scenario: Invalid query
+- **WHEN** start ≥ end, resolution is unsupported, page limits are exceeded or an ID is unknown or under `ext.`
+- **THEN** return a typed refusal.
 
 ### Requirement: Compatible terminal defaults
-Only the new CLI and TUI live views SHALL default to about 60 seconds. All existing CLI, companion and Bar behavior SHALL remain unchanged.
+Only new CLI and TUI live windows SHALL default to 60 seconds, with an explicit override. Preserve all existing CLI, companion and Bar behavior.
 
-#### Scenario: Long views remain available
-- **WHEN** the terminal opens
-- **THEN** the Bar still has its 600-sample ring, 72-second and six-minute views. Existing requests retain their full range.
+#### Scenario: Concurrent views
+- **WHEN** opening a terminal during Bar rotation
+- **THEN** the 600-sample ring and 72-second and six-minute views remain intact.
 
 ### Requirement: Shared config file
 The TUI and the native client SHALL share `~/Library/Application Support/BusyMon/config.json`. The UTF-8 JSON object SHALL have integer `schema_version` 1, a `revision` integer that increments on each successful write, and a `settings` object. Invalid known values SHALL read as defaults and be rejected on write. Clients unable to access the file SHALL use the same operations through the authorized service or report unavailability without creating another file.
