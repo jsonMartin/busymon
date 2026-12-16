@@ -21,12 +21,11 @@
   <a href="ROADMAP.md">Roadmap</a>
 </p>
 
-<!-- Hero. To use a video here, see docs/media/README.md. -->
 <p align="center">
-  <img alt="A 30-second tour of BusyMon on a BUSY Bar: CPU, GPU and RAM tiles, colors that follow utilization, custom threshold colors, the five layouts, automatic rotation, and RAM shown as memory used or memory pressure" src="docs/media/tour.gif" width="860">
+  <img alt="BusyMon 1.1.0 shows CPU at 78%, GPU at 61% and RAM at 32% above their history graphs" src="docs/media/feature-live.png" width="860">
 </p>
 
-<p align="center"><sub>The BusyMon promo video.</sub></p>
+<p align="center"><sub>The default three-column page with simulated readings. <a href="docs/media/tour.gif">Watch the 30-second tour of RAM pressure history, alerts, layouts and the setup check.</a></sub></p>
 
 > [!IMPORTANT]
 > **macOS on Apple Silicon is the only fully tested and supported platform. Linux and Windows support is coming soon and has not been fully tested yet.**
@@ -50,17 +49,17 @@ curl -fsSL https://raw.githubusercontent.com/jsonMartin/busymon/main/install.sh 
 
 **3.** Connect the Bar by USB and start it on the Bar: switch to **Apps**, select **BusyMon** and press **Start / Pause**.
 
-The installer needs [Rust](https://rustup.rs/) 1.88 or newer and Apple's command line developer tools (`xcode-select --install`). [Install](#install) has the full requirements and every option.
+The installer sets up Rust and Apple's command line developer tools if they are missing. If Apple's installer opens, choose **Install** and leave the command running. [Install](#install) has the full requirements and every option.
 
 ## Install
 
-You need a BUSY Bar with current firmware and an Apple Silicon Mac. To build the companion you also need [Rust](https://rustup.rs/) 1.88 or newer and Apple's command line developer tools (`xcode-select --install`). If either is missing, the installer stops and tells you which one.
+You need a BUSY Bar with current firmware and an Apple Silicon Mac. The companion builds with [Rust](https://rustup.rs/) 1.88 or newer and Apple's developer tools. The installer sets up either prerequisite if it is missing.
 
 > **Try it first.** Put only the Bar app on the Bar (step 1) and open it. With no companion answering, BusyMon starts a labeled DEMO of every page after about three seconds.
 
 <a name="bar-app"></a>**1. Install BusyMon from the [BUSY Bar Apps Catalog](https://apps.busy.app/).** Bar app updates also come from the catalog.
 
-**2. Install the companion on your Mac.**
+**2. Install the companion on your Mac.** One command builds the companion and sets it to start at login.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/jsonMartin/busymon/main/install.sh | bash
@@ -71,17 +70,19 @@ curl -fsSL https://raw.githubusercontent.com/jsonMartin/busymon/main/install.sh 
 <details>
 <summary>What the installer does, and its options</summary>
 
-The installer builds `busymon-companion` with Cargo, puts it in `~/.local/bin`, and sets it to start at login. It installs for your user only and refuses to run as root. There is nothing else to install: the Mac metrics reader, macmon, is compiled into the companion.
+The installer builds `busymon-companion` with Cargo, puts it in `~/.local/bin`, and sets it to start at login. The companion and its login item are installed for your user, and the script refuses to run as root. Apple's own installer installs the developer tools system-wide when needed. The Mac metrics reader, macmon, is compiled into the companion.
 
 - Add `-s -- --dry-run` after `bash` to see everything it would do while changing nothing.
 - Add `-s -- --uninstall` after `bash` to remove it again.
-- If Cargo is missing and Homebrew is installed, it runs `brew install rust`. Otherwise it points you to [rustup](https://rustup.rs/) and stops.
+- Add `-s -- --no-autostart` after `bash` to run the companion yourself. If you installed with `--prefix DIR`, include the same `--prefix DIR` to remove its login item.
+- If Apple's developer tools are missing, the script opens Apple's installer and waits for it to finish. Choose **Install** in that window, or press Ctrl+C in Terminal to stop waiting. If the selected tools are incomplete or unusable, finish the installation or repair the tools, then rerun the script.
+- If Cargo is missing, the script runs `brew install rust` when Homebrew is available. Otherwise, it installs Rust for your user with [rustup](https://rustup.rs/) 1.29.0 after verifying its SHA-256 against a pinned value. It leaves your shell profile alone.
 - Prefer to read it first? It is one file, [`install.sh`](install.sh). From the top folder of a checkout, `./install.sh` does the same and builds your local copy.
 - The Bar needs HTTP API 27.12.0 or newer. A Bar with older firmware refuses the app.
 
-The first run also downloads the companion's dependencies, which takes longer depending on your connection. Once they are downloaded, a clean build took 3.4 to 4.4 seconds on the Apple Silicon Mac it was tested on. In a clean macOS virtual machine, the installer stopped and named what was missing, first Apple's developer tools and then Rust. With both in place, it built the companion from a local copy of the repository and started it in 8 seconds.
+The first run also downloads the companion's dependencies. Allow extra time if your Mac needs Rust and Apple's developer tools.
 
-Prefer to do it by hand? `cargo install --git https://github.com/jsonMartin/busymon --locked busymon-companion`, then run `~/.cargo/bin/busymon-companion`. The [setup guide](docs/setup.md) covers every option, updating and uninstalling.
+To install by hand, run `cargo install --git https://github.com/jsonMartin/busymon --locked busymon-companion`, then run `~/.cargo/bin/busymon-companion`. The [setup guide](docs/setup.md) covers every option, [checking and restarting the companion](docs/setup.md#check-stop-and-start-the-companion), updating and uninstalling.
 
 </details>
 
@@ -89,32 +90,32 @@ Prefer to do it by hand? `cargo install --git https://github.com/jsonMartin/busy
 
 - **A glance, not a window.** Your Mac's load sits on your desk in color, with no menu bar clutter and nothing to bring to the front.
 - **Color that means something.** CPU and GPU readings run from green through amber to red as the Mac works harder, and each graph column takes the color of its own reading.
-- **Eleven widgets, nine pages, your layout.** CPU, per-core CPU, GPU, RAM, memory pressure, power, power split, SSD, temperatures, fans and network.
+- **Make each page your own.** Put CPU and GPU side by side, or give RAM pressure history the full display to see when memory came under strain.
 - **Made for the Bar's controls.** Turn the dial to change pages, and press Start to turn rotation off or on.
 - **Private by design.** Readings travel over the Bar's USB link, and BusyMon sends no data to the internet.
 
 <table>
   <tr>
-    <td width="50%"><img alt="Your machine, at a glance: CPU, GPU and RAM tiles, each with a reading and a graph" src="docs/media/feature-live.png"></td>
-    <td width="50%"><img alt="Green means calm, red means busy: CPU and GPU color follows utilization, from green through amber to red" src="docs/media/feature-colors.png"></td>
+    <td width="50%"><img alt="Centered CPU, GPU and RAM tiles with separate history graphs and two pixels between tiles" src="docs/media/feature-live.png"></td>
+    <td width="50%"><img alt="The default gradient stays green through 30%, reaches amber at 50% and red at 85%" src="docs/media/feature-colors.png"></td>
   </tr>
   <tr>
-    <td width="50%"><img alt="Your thresholds, your colors: your own low, mid and high colors and the levels where they start" src="docs/media/feature-thresholds.png"></td>
-    <td width="50%"><img alt="Build your own custom layouts: full width, split, three columns, four columns and a 2 x 2 grid, and the eleven widgets" src="docs/media/feature-layouts.png"></td>
+    <td width="50%"><img alt="Custom CPU and GPU colors stay cyan through 20%, turn violet at 40% and pink at 60%" src="docs/media/feature-thresholds.png"></td>
+    <td width="50%"><img alt="Centered three- and four-column pages above full-width RAM pressure history, a split page and a 2 x 2 grid" src="docs/media/feature-layouts.png"></td>
   </tr>
 </table>
 
-<p align="center"><sub>Stills from the promo video. The color levels are yours to set. Out of the box they are green up to 30%, amber at 50% and red at 85%.</sub></p>
+<p align="center"><sub>These examples use simulated readings. The top row shows the default colors. The bottom row shows custom CPU and GPU colors and a choice of layouts.</sub></p>
 
 <details>
 <summary><strong>See the 72 by 16 display up close</strong></summary>
 
 | | |
 | --- | --- |
-| ![Live CPU, GPU, and memory readings in three columns](docs/media/screens/1.png)<br>Page 1: CPU, GPU and memory | ![CPU, GPU, memory, and power in a 2 x 2 grid](docs/media/screens/2.png)<br>Page 2: CPU, GPU, memory and power |
+| ![Simulated CPU, GPU, and memory readings in three columns](docs/media/screens/1.png)<br>Page 1: CPU, GPU and memory | ![CPU, GPU, memory, and power in a 2 x 2 grid](docs/media/screens/2.png)<br>Page 2: CPU, GPU, memory and power |
 | ![Network page with upload and download rates and a line graph](docs/media/screens/3.png)<br>Page 3: network | ![Temperatures page with CPU and GPU readings and a line graph](docs/media/screens/5.png)<br>Page 5: temperatures |
 
-The Bar's display is 72 by 16 pixels. BusyMon rendered these catalog screenshots from live readings on an Apple Silicon Mac. The images from [`bar/screenshots`](bar/screenshots) are enlarged ten times. The [configuration guide](docs/configuration.md) shows the other pages and widgets.
+The Bar's display is 72 by 16 pixels. These captures show the default BusyMon pages with simulated Mac readings in the BUSY Bar Emulator. The images from [`bar/screenshots`](bar/screenshots) are enlarged ten times. The [configuration guide](docs/configuration.md) shows the other pages and widgets.
 
 </details>
 
@@ -126,7 +127,7 @@ Change BusyMon's settings on the Bar (start BusyMon and select **Setup**) or in 
 | You can change | Choices |
 | --- | --- |
 | Each page's layout | Full width, split, three columns, four columns, or a 2 x 2 grid |
-| Each slot's widget | One of the eleven widgets, or empty |
+| Each slot's widget | Any widget, including RAM pressure history, or empty |
 | Units | Network in bytes or bits per second, temperatures in Celsius or Fahrenheit, units shown or hidden |
 | Colors | Per widget: one fixed color, or your own low, mid and high colors and the levels where they start |
 | Rotation | Every 2 to 60 seconds, by page, by widget pair, or one widget at a time, with any page left out |
@@ -190,11 +191,11 @@ The companion guide has the full [security model](docs/companion.md#security-mod
 
 ## Roadmap
 
-Coming soon: Linux and Windows support. After that: managing pages on the Bar itself, threshold alerts, a menu bar app, and a Wi-Fi connection. See [ROADMAP.md](ROADMAP.md).
+Coming soon: Linux and Windows support. After that: managing pages on the Bar itself, a menu bar app, and a Wi-Fi connection. See [ROADMAP.md](ROADMAP.md).
 
 ## Contributing
 
-Feedback and bug reports are welcome in Issues. [CONTRIBUTING.md](CONTRIBUTING.md) has the build and test commands.
+Feedback and bug reports are welcome in Issues. [CONTRIBUTING.md](CONTRIBUTING.md) covers build and test commands and how contributions are licensed.
 
 ## License
 

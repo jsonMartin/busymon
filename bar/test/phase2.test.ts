@@ -78,7 +78,7 @@ for (const [index, name] of order.entries()) {
     const page = PAGES[index];
     expect(frameHash(renderTiles(frame, page, approvedWidgets, { showPercent }))).toBe(approved.rgbSha256[name]);
     expect(frameHash(renderTiles(frame, page, approvedWidgets))).toBe(name === "A"
-      ? "3de88affb766a8d37850ab58830495aa00ddd3af0bf5c26bc5b507897aa07754" : approved.rgbSha256[name]);
+      ? "9dab28b42d052a1954c0082248724afbfa2840573293ac66c0950df99c8ecc23" : approved.rgbSha256[name]);
   });
 }
 
@@ -212,11 +212,15 @@ test("the encoder wraps through the five configured pages and refreshes settings
     }
     if (url.pathname === "/api/display/draw" && request.method === "DELETE") {
       const { application_name, element_ids } = await request.json() as {
-        application_name: string; element_ids: string[];
+        application_name: string; element_ids?: string[];
       };
       expect(application_name).toBe(manifest.id);
       frameRequests.push("clear");
-      for (const id of element_ids) display.delete(id);
+      if (element_ids) {
+        for (const id of element_ids) display.delete(id);
+      } else {
+        display.clear();
+      }
       return Response.json({ result: "OK" });
     }
     throw new Error(`Unexpected request ${request.method} ${request.url}`);
@@ -281,8 +285,11 @@ test("the encoder wraps through the five configured pages and refreshes settings
     await Bun.sleep(0);
     expect(settingsReads).toBe(2);
     expect(requests).toBe(2);
-    expect([...display.values()].map(({ x, y }) => [x, y])).toEqual([[0, 0], [19, 0], [38, 0], [57, 0]]);
+    expect([...display.values()].map(({ x, y }) => [x, y])).toEqual([[3, 0], [20, 0], [37, 0], [54, 0]]);
     expect(splitXpm(display.get(TILE_IDS[0])!).rows.every((row) => row === ".".repeat(15))).toBe(true);
+    input({ key: "back", action: "short" });
+    await unbound.promise;
+    expect(display.size).toBe(0);
   } finally {
     input({ key: "back", action: "short" });
     initialSettings.resolve(Response.json({ version: 1, values: {} }));

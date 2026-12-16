@@ -13,6 +13,8 @@ You can also use the installer, which builds the companion and sets it to start 
 
 When macOS Application Firewall prompts about incoming connections on first run, choose **Allow** so the Bar can reach the companion over USB. Keep the companion running in the terminal while using live readings. Press Ctrl+C to stop it.
 
+Run `busymon-companion doctor` from a terminal for a read-only report on the USB connection, its BUSY Bar identity, the installed app, companion startup and listener, and the firewall. The report lists the evidence and next step for each failed or inconclusive check.
+
 ## Feed
 
 Run `cargo run --manifest-path companion/Cargo.toml` from the project root on a supported Apple Silicon Mac. The companion requires no elevated privileges. It samples with macmon 0.12.2 in-process at 1 Hz and keeps the latest 600 samples in memory. The Bar polls this endpoint over its USB Ethernet link and applies display units and settings.

@@ -1,5 +1,6 @@
+# CI applies this policy to every Rust workspace and standalone crate in the repository.
+# No target filter: dependencies for every platform are checked.
 [graph]
-targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
 all-features = true
 
 [licenses]
@@ -19,9 +20,11 @@ allow = [
     "Unlicense",
     "CC0-1.0",
 ]
-
-[licenses.private]
-ignore = true
+# Unpublished crates are checked like any other, so each exception names one crate.
+# cargo-deny rejects a reason key here, so CI requires a "# Reason:" comment on the entry's line.
+exceptions = [
+    { crate = "busymon-companion", allow = ["GPL-3.0-only"] }, # Reason: the companion app itself is GPL-3.0-only.
+]
 
 [bans]
 multiple-versions = "warn"

@@ -1,4 +1,4 @@
-import { WIDGETS } from "./settings";
+import { RAM_PRESSURE_HISTORY, WIDGETS } from "./settings";
 import type { Page, RamSource, Widget } from "./settings";
 
 export const POLL_MS = 1000;
@@ -42,10 +42,13 @@ export function familyMetricIds(metrics: ReadonlyMap<string, Metric>, widget: Me
 
 export function pageMetricIds(
   pages: readonly Page[], metrics: ReadonlyMap<string, Metric> = EMPTY_METRICS, ramSource?: RamSource,
+  alertMetric?: string,
 ): string[] {
   const slots = new Set(pages.flatMap((page) => page.slots));
-  if (ramSource === "alternate" && slots.has("ram")) slots.add("pressure");
-  const ids: string[] = [];
+  if (slots.has(RAM_PRESSURE_HISTORY)) slots.add("ram");
+  const pressureHistory = pages.some((page) => page.layout !== "grid" && page.slots.includes(RAM_PRESSURE_HISTORY));
+  if (pressureHistory || ramSource === "alternate" && slots.has("ram")) slots.add("pressure");
+  const ids = alertMetric === undefined ? [] : [alertMetric];
   for (const widget of WIDGETS) {
     if (!slots.has(widget) || widget === "fans" || widget === "cores") continue;
     for (const candidate of WIDGET_METRICS[widget]) ids.push(...candidate.ids);
@@ -65,8 +68,16 @@ export function pageMetricIds(
 
 export type Reading = readonly (number | null)[];
 type HistoryRow = readonly [position: number, ...columns: (number | null)[]];
+export type AlertSample = Readonly<{
+  epoch: number;
+  last: number;
+  age: number | null;
+  cur: Reading;
+  columns: ReadonlyMap<string, number>;
+  rows: readonly HistoryRow[];
+}>;
 type Metric = { name: string; unit: string; max?: number; logicalNumber?: number; fanNumber?: string };
-type Catalogue = { epoch: number; metrics: Map<string, Metric> };
+type Catalogue = { epoch: number; metrics: Map<string, Metric>; needsRefresh?: boolean };
 const EMPTY_METRICS: ReadonlyMap<string, Metric> = new Map();
 
 export type Frame = {
@@ -169,9 +180,9 @@ export class SampleWindow {
     this.reset();
   }
 
-  configurePages(pages: readonly Page[], ramSource?: RamSource): void {
+  configurePages(pages: readonly Page[], ramSource?: RamSource, alertMetric?: string): void {
     const metrics = this.metrics;
-    const ids = pageMetricIds(pages, metrics, ramSource);
+    const ids = pageMetricIds(pages, metrics, ramSource, this.step === 1 ? alertMetric : undefined);
     // One registered metric keeps feed freshness measurable even with no widget readings.
     const fallback = metrics.keys().next().value;
     this.configure(fallback === undefined || ids.some((id) => metrics.has(id)) ? ids : [fallback]);
@@ -192,7 +203,7 @@ export class SampleWindow {
 
   url(): string {
     const catalogue = this.catalogue;
-    if (!catalogue || !this.requested.some((id) => catalogue.metrics.has(id))) return CATALOGUE;
+    if (!catalogue || catalogue.needsRefresh || !this.requested.some((id) => catalogue.metrics.has(id))) return CATALOGUE;
     const query = `${SAMPLES}?step=${this.step}&m=${this.requested.join(",")}`;
     return this.cols && this.last > 0 ? `${query}&after=${this.last}` : query;
   }
@@ -222,14 +233,19 @@ export class SampleWindow {
     this.catalogue = { epoch, metrics };
   }
 
-  accept(body: unknown, arrivedAt: number): boolean {
+  accept(body: unknown, arrivedAt: number | undefined, onAlertSample?: (sample: AlertSample) => void): boolean {
     const data = object(body);
     if (!this.catalogue || data.v !== 2 || data.step !== this.step) {
       throw new Error("Unsupported sample version or step");
     }
     if (cursor(data.epoch) !== this.catalogue.epoch) {
-      this.catalogue = undefined;
-      this.reset();
+      if (arrivedAt !== undefined) {
+        this.catalogue = undefined;
+        this.reset();
+      } else if (onAlertSample) {
+        // Refresh the alert projection on the next poll without erasing the last timely widget frame.
+        this.catalogue.needsRefresh = true;
+      }
       return false;
     }
 
@@ -247,7 +263,7 @@ export class SampleWindow {
     }
     if (this.cols && !sameIds(this.cols, cols)) {
       // Rows from a different projection cannot supply an incremental window.
-      this.reset();
+      if (arrivedAt !== undefined) this.reset();
       return false;
     }
 
@@ -266,12 +282,19 @@ export class SampleWindow {
       return row as HistoryRow;
     });
 
+    const columns = this.cols ? this.columns : new Map(cols.map((id, index) => [id, index]));
+    // A late poll can supply alert input without replacing the widget window.
+    if (onAlertSample && this.step === 1) {
+      onAlertSample({ epoch: this.catalogue.epoch, last, age, cur: current, columns, rows: acceptedRows });
+    }
+    if (arrivedAt === undefined) return false;
+
     for (let i = Math.max(this.last + 1, last - HISTORY_SIZE + 1); i <= last; i++) {
       this.rows[i % HISTORY_SIZE] = undefined;
     }
     // Retain the validated rows so the Bar stores one copy of the history.
     for (const row of acceptedRows) this.rows[row[0] % HISTORY_SIZE] = row;
-    if (!this.cols) this.columns = new Map(cols.map((id, index) => [id, index]));
+    this.columns = columns;
     this.cols = cols;
     this.last = last;
     this.current = current;

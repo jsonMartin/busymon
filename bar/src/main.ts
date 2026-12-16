@@ -1,10 +1,11 @@
 import { device } from "@shared/device";
+import { AlertEvaluator } from "./alerts";
 import manifest from "./appmeta/manifest.json";
 import { DEMO_CATALOGUE, DEMO_COLS, demoBody } from "./demo";
-import { CATALOGUE, HISTORY_SIZE, LATE_MS, POLL_MS, SampleWindow } from "./samples";
-import { normalizeSettings, rotationPages, SETTINGS_REFRESH_MS, SETTINGS_VERSION } from "./settings";
+import { type AlertSample, CATALOGUE, HISTORY_SIZE, LATE_MS, POLL_MS, SampleWindow } from "./samples";
+import { normalizeSettings, RAM_PRESSURE_HISTORY, rotationPages, SETTINGS_REFRESH_MS, SETTINGS_VERSION } from "./settings";
 import type { ConfiguredPage, Layout, Settings } from "./settings";
-import { renderMessage, renderTiles, TILE_IDS } from "./tiles";
+import { DEMO_OVERLAY, renderMessage, renderTiles, TILE_IDS } from "./tiles";
 
 const application_name = manifest.id;
 const NO_MAC_FRAMES = [["NO MAC", "RUN COMPANION"], ["NO MAC", "OK > DEMO"]] as const;
@@ -14,6 +15,15 @@ const WELCOME = ["WELCOME TO", "BUSYMON"] as const;
 const WELCOME_KEY = "welcomed";
 const WELCOME_MS = 3_000;
 const TOAST_MS = 1_500;
+const ALERT_CUE_SECONDS = 2;
+const ALERT_CUE_MS = ALERT_CUE_SECONDS * 1_000;
+const ALERT_GAP_MS = 250;
+const DEVICE_TIMEOUT_MS = 3_000;
+// Allow 2 s of cue time after acknowledgement plus the 3 s request deadline for earlier pixels.
+const ALERT_BACKSTOP_SECONDS = DEVICE_TIMEOUT_MS / 1_000 + ALERT_CUE_SECONDS;
+const ALERT_CHIME = "sounds/threshold-chime.snd";
+// The 420 ms asset can start after the speaker's 100 ms amplifier warmup.
+const CHIME_WINDOW_MS = 520;
 const ROTATE_KEY = "rotate";
 const DWELL_KEY = "dwell";
 const DWELL_STEPS = [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45, 60];
@@ -22,10 +32,57 @@ const PAGE_KEY = "page";
 const PAGE_SAVE_MS = 3_000;
 const pageKey = (page: ConfiguredPage) => `${page.number} ${page.slots.join()}`;
 
+type AlertCue = {
+  timer: ReturnType<typeof setTimeout>;
+  fallback: ReturnType<typeof setInterval>;
+};
+
+async function withDeadline<T>(
+  operation: string, request: Promise<T>, check?: (response: T) => Promise<void>,
+): Promise<T> {
+  // Firmware 1.5.1's AbortController has neither signal nor abort(), so stop waiting instead of cancelling.
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    deadline = setTimeout(() => reject(new Error(`${operation} timed out`)), DEVICE_TIMEOUT_MS);
+  });
+  try {
+    const response = await Promise.race([request, timeout]);
+    // Only an on-time reply can change cue or chime state. Its body shares the original deadline.
+    if (check) await Promise.race([check(response), timeout]);
+    return response;
+  } finally {
+    clearTimeout(deadline);
+  }
+}
+
+// Firmware responses lack clone(), and the SDK can retry a rejected cue after cancellation or expiry.
+async function deviceRequest(
+  path: string, method: "POST" | "DELETE", body: object, onError: (response: Response) => Promise<void>,
+): Promise<void> {
+  const request = fetch(new Request(`${device.addr}/api/${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", "X-API-Sem-Ver": device.apiSemver || manifest.api_version },
+    body: JSON.stringify(body),
+  }));
+  await withDeadline(`${method} ${path}`, request, async response => {
+    if (!response.ok) await onError(response);
+  });
+}
+
+function clearOwnedDisplay(): Promise<void> {
+  return deviceRequest("display/draw", "DELETE", { application_name }, async (response) => {
+    const body = await response.json().catch(() => undefined) as { error?: string } | undefined;
+    if (response.status === 400 && body?.error === "this application_name is currently not displaying anything") return;
+    throw new Error(body?.error || `Display clear HTTP ${response.status}`);
+  });
+}
+
 function main(): void {
   const samples = new SampleWindow();
   let demo: SampleWindow | undefined;
   let demoPosition = 0;
+  let demoStartedAt = 0;
+  let fadeTimer: ReturnType<typeof setTimeout> | undefined;
   // JerryScript has no monotonic clock. A backward wall-clock step pauses this clock instead of reviving
   // stale readings or postponing NO MAC; a forward step counts as elapsed time until the next sample.
   let wallAt = Date.now();
@@ -70,63 +127,219 @@ function main(): void {
   let toastAt: number | undefined;
   let nextSettingsReadAt = 0;
   let settingsPending = false;
-  let displayed: { layout: Layout | "message" | "rotate-on" | "rotate-off"; tiles: string[] } | undefined;
+  let displayed: { layout: Layout | "message" | "rotate-on" | "rotate-off" | "alert"; tiles: string[]; overlay: boolean } | undefined;
   let displayUncertain = false;
   let stopped = false;
   let pollStarted: number | undefined;
   let draw: Promise<void> | undefined;
+  let widgetTimedOut = false;
   let drawPending = false;
-  let lastSampleError: string | undefined;
+  let alerts: AlertEvaluator | undefined;
+  let alertRevision = 0;
+  let cue: AlertCue | undefined;
+  let chime: { timer?: ReturnType<typeof setTimeout> } | undefined;
+  const sampleErrors = new Set<string>();
   let frameAt = startedAt;
 
   function report(error: unknown): void {
     console.error(`${application_name}: ${error instanceof Error ? error.message : String(error)}`);
   }
 
+  // A timed-out poll can still produce a different error when the request finishes.
   function sampleError(message: string): void {
-    if (message !== lastSampleError) report(message);
-    lastSampleError = message;
+    if (sampleErrors.has(message)) return;
+    report(message);
+    // fetch's messages are not a fixed set, and DEMO may never see a good sample.
+    if (sampleErrors.size >= 16) sampleErrors.delete(sampleErrors.values().next().value!);
+    sampleErrors.add(message);
   }
 
   function noMacAt(): number {
     return freshAt === undefined ? startedAt + 3_000 : freshAt + 15_000;
   }
 
-  async function paint(now: number): Promise<void> {
-    if (!settings) return;
+  function cancelFade(): void {
+    if (fadeTimer === undefined) return;
+    clearTimeout(fadeTimer);
+    fadeTimer = undefined;
+  }
+
+  function overlayFrame() {
+    const phase = (clock() - demoStartedAt) % 10_000;
+    const fade = Math.max(0, Math.min(1, (phase - 5_000) / 1_000, (10_000 - phase) / 1_000));
+    const delay = phase < 5_000 ? 5_000 - phase : phase >= 6_000 && phase < 9_000 ? 9_000 - phase : 100;
+    fadeTimer = setTimeout(() => {
+      fadeTimer = undefined;
+      redraw(frameAt, true);
+    }, delay);
+    return { ...DEMO_OVERLAY, opacity: Math.round(80 - 60 * fade) };
+  }
+
+  async function writeWidgets(operation: string, request: Promise<unknown>): Promise<void> {
+    // Unlike a cue, a widget has no firmware expiry. Keep writes ordered even after reporting a timeout.
+    const deadline = setTimeout(() => {
+      widgetTimedOut = true;
+      report(new Error(`${operation} timed out`));
+    }, DEVICE_TIMEOUT_MS);
+    try {
+      await request;
+      widgetTimedOut = false;
+    } finally {
+      clearTimeout(deadline);
+    }
+  }
+
+  async function paint(now: number, fadeOnly: boolean): Promise<void> {
+    if (stopped || !settings || cue) return;
+    cancelFade();
+    // Fade only the small overlay between polls, through the same draw queue as page changes.
+    if (fadeOnly && demo && displayed?.overlay && !displayUncertain && toastAt === undefined) {
+      await writeWidgets("POST display/draw", device.DisplayDraw({ application_name, priority: 50, elements: [overlayFrame()] }));
+      return;
+    }
+    if (displayUncertain) {
+      // A selective clear fails if any of its IDs are absent after a failed draw.
+      await clearOwnedDisplay();
+      // After a failed restoration, the next pulse still needs a visible page between alerts.
+      if (displayed?.layout !== "alert") displayed = undefined;
+      displayUncertain = false;
+      if (stopped) return;
+    }
+    const revision = alertRevision;
+    const rule = settings.alerts;
+    // Restore the page between identical pulses so a queued crossing gets its own blink.
+    const event = demo || displayed?.layout === "alert" ? undefined : alerts?.pendingCue;
+    const pulse = event
+      ? { ...renderMessage(event.metric === "cpu" ? ["CPU HIGH", `LIMIT ${rule.threshold}%`]
+        : ["MEM PRESSURE", "CRITICAL"]), timeout: ALERT_BACKSTOP_SECONDS }
+      : undefined;
     const page = pages[pageIndex];
     const offlineFor = now - noMacAt();
-    const layout = welcomeUntil !== undefined || (!demo && (offlineFor >= 0 || demoDeclined)) ? "message"
+    const layout = pulse ? "alert" : welcomeUntil !== undefined || (!demo && (offlineFor >= 0 || demoDeclined)) ? "message"
       : toastAt !== undefined ? (rotating ? "rotate-on" : "rotate-off") : page?.layout ?? "full";
     // Only time a page is on screen counts toward its rotation interval.
     const previous = displayed?.layout;
-    if (layout !== "message" && toastAt === undefined &&
-        (previous === "message" || previous === "rotate-on" || previous === "rotate-off")) {
+    if (layout !== "message" && layout !== "alert" && toastAt === undefined &&
+        (previous === "message" || previous === "rotate-on" || previous === "rotate-off" || previous === "alert")) {
       shownAt = clock();
     }
-    const tiles = welcomeUntil !== undefined ? [renderMessage(WELCOME)]
+    const tiles = pulse ? [pulse] : welcomeUntil !== undefined ? [renderMessage(WELCOME)]
       : layout === "message" ? [renderMessage(NO_MAC_FRAMES[Math.floor(Math.max(0, offlineFor) / NO_MAC_FRAME_MS) % NO_MAC_FRAMES.length])]
       : layout === "rotate-on" ? [renderMessage(["ROTATE ON", `${dwell}S PER PAGE`])]
       : layout === "rotate-off" ? [renderMessage(["ROTATE OFF", "TURN TO PAGE"])]
       : renderTiles((demo ?? samples).frame(now), page, settings.widgets, {
         demo: demo !== undefined, alternateRamPressure, showPercent: settings.showPercent,
       });
-    const replaceLayout = displayUncertain || previous !== layout;
+    const overlay = demo !== undefined && toastAt === undefined && layout !== "message";
+    const replaceLayout = pulse !== undefined || previous !== layout || displayed?.overlay !== overlay;
     const elements = tiles.filter(({ data }, index) => replaceLayout || displayed?.tiles[index] !== data);
+    if (overlay) elements.push(overlayFrame());
     if (!elements.length) return;
-    const badge = demo ? tiles[tiles.length - 1] : undefined;
-    if (badge && !elements.includes(badge)) elements.push(badge);
-    const oldCount = displayUncertain ? TILE_IDS.length : displayed?.tiles.length ?? 0;
-    await device.DisplayDraw({ application_name, priority: 50, elements });
-    // With no app tiles on screen, the firmware inserts its own Loading message.
-    if (!stopped && oldCount > tiles.length) {
-      await device.DisplayClear({ application_name, element_ids: TILE_IDS.slice(tiles.length, oldCount) });
+    const oldCount = displayed?.tiles.length ?? 0;
+    const clearOverlay = displayed?.overlay && !overlay;
+    const nextFrame = { layout, tiles: tiles.map(({ data }) => data), overlay } as const;
+    let rejected = false;
+    if (event) alerts?.setCueInFlight(event);
+    try {
+      const frame = { application_name, priority: 50, elements };
+      if (event) {
+        await deviceRequest("display/draw", "POST", frame, async (response) => {
+          rejected = response.status >= 400 && response.status < 500 && response.status !== 408;
+          const body = await response.json().catch(() => undefined) as { error?: string } | undefined;
+          throw new Error(body?.error || `Alert draw HTTP ${response.status}`);
+        });
+      } else {
+        await writeWidgets("POST display/draw", device.DisplayDraw(frame));
+      }
+      if (event && !stopped && revision === alertRevision) {
+        const mayChime = alerts?.cueStarted(event);
+        holdAlertFrame(ALERT_CUE_MS);
+        if (mayChime && rule.output === "chime") void playChime().catch(report);
+      } else if (!stopped && previous === "alert" && revision === alertRevision && alerts?.needsCueGap) {
+        holdAlertFrame(ALERT_GAP_MS);
+      }
+    } catch (error) {
+      if (rejected) {
+        // The previous frame is still on screen after an explicit alert rejection.
+        report(error);
+        return;
+      }
+      if (event) {
+        // The blink may be visible. Keep cooldown and restore the page before another pulse.
+        alerts?.cueStarted(event);
+        displayed = nextFrame;
+      }
+      throw error;
+    } finally {
+      if (event) alerts?.setCueInFlight(undefined);
     }
-    displayed = { layout, tiles: tiles.map(({ data }) => data) };
-    displayUncertain = false;
+    displayed = nextFrame;
+    if (!stopped && (oldCount > tiles.length || clearOverlay)) {
+      const ids: string[] = TILE_IDS.slice(tiles.length, oldCount);
+      if (clearOverlay) ids.push(DEMO_OVERLAY.id);
+      await writeWidgets("DELETE display/draw", device.DisplayClear({ application_name, element_ids: ids }));
+    }
   }
 
-  function redraw(now = frameAt): void {
+  function holdAlertFrame(duration: number): void {
+    const expire = () => {
+      if (cue !== active) return;
+      cue = undefined;
+      clearInterval(active.fallback);
+      redraw();
+    };
+    const active: AlertCue = {
+      timer: setTimeout(expire, duration),
+      // An independent timer releases the display if the redraw timer is dropped.
+      fallback: setInterval(expire, duration + 250),
+    };
+    cue = active;
+  }
+
+  function clearCue(): void {
+    if (!cue) return;
+    clearTimeout(cue.timer);
+    clearInterval(cue.fallback);
+    cue = undefined;
+  }
+
+  function retireChime(): boolean {
+    const previous = chime;
+    if (!previous) return false;
+    chime = undefined;
+    if (previous.timer !== undefined) clearTimeout(previous.timer);
+    return true;
+  }
+
+  async function playChime(): Promise<void> {
+    retireChime();
+    const playing: NonNullable<typeof chime> = {};
+    chime = playing;
+    try {
+      await deviceRequest("audio/play", "POST", { application_name, path: ALERT_CHIME }, async (response) => {
+        // AudioStop is global. Retire a rejected play before reading the error body.
+        if (response.status >= 400 && response.status < 500 && chime === playing) chime = undefined;
+        const body = await response.json().catch(() => undefined) as { error?: string } | undefined;
+        throw new Error(body?.error || `Audio play HTTP ${response.status}`);
+      });
+    } catch (error) {
+      report(error);
+    }
+    if (chime === playing) {
+      playing.timer = setTimeout(() => {
+        if (chime === playing) chime = undefined;
+      }, CHIME_WINDOW_MS);
+    }
+  }
+
+  function cancelAlert(): Promise<void> | undefined {
+    alertRevision++;
+    clearCue();
+    // An unacknowledged request may already be playing on the device.
+    if (retireChime()) return withDeadline("DELETE audio/play", device.AudioStop()).then(() => {}, report);
+  }
+
+  function redraw(now = frameAt, fadeOnly = false): void {
     if (stopped) return;
     frameAt = now;
     if (!settings) return;
@@ -134,12 +347,13 @@ function main(): void {
       drawPending = true;
       return;
     }
-    draw = paint(now)
+    draw = paint(now, fadeOnly)
       .catch((error: unknown) => {
         displayUncertain = true;
-        report(error);
+        if (!widgetTimedOut) report(error);
       })
       .finally(() => {
+        widgetTimedOut = false;
         draw = undefined;
         if (drawPending) {
           drawPending = false;
@@ -153,7 +367,7 @@ function main(): void {
     settingsPending = true;
     nextSettingsReadAt = clock() + SETTINGS_REFRESH_MS;
     try {
-      const document = await device.AppsSettingsGet({ app_id: application_name });
+      const document = await withDeadline("GET apps/settings", device.AppsSettingsGet({ app_id: application_name }));
       if (stopped || document.version !== SETTINGS_VERSION) return;
       const first = !settings;
       const next = normalizeSettings(document.values);
@@ -172,6 +386,8 @@ function main(): void {
         ramAlternateAt = clock();
         alternateRamPressure = false;
       }
+      if (!alerts) alerts = new AlertEvaluator(next.alerts);
+      else if (alerts.setRule(next.alerts)) cancelAlert();
       settings = next;
       if (dwellChanged) {
         dwell = next.rotation.dwell;
@@ -182,7 +398,7 @@ function main(): void {
         if (toastAt === undefined) saveDwell();
       }
       pages = views;
-      samples.configurePages(views, next.widgets.ram.source);
+      configureFeed();
       redraw(clock());
       if (first) void tick().catch(report);
     } catch (error) {
@@ -192,29 +408,65 @@ function main(): void {
     }
   }
 
+  function configureFeed(): void {
+    if (!settings) return;
+    const { alerts: rule, widgets } = settings;
+    samples.configurePages(pages, widgets.ram.source, rule.enabled ? rule.metric : undefined);
+  }
+
   async function readFeed(url: string): Promise<boolean> {
     const started = clock();
+    const revision = alertRevision;
+    const alertEnabled = settings?.alerts.enabled;
     pollStarted = started;
-    const response = await fetch(url);
-    if (stopped || url !== samples.url()) return false;
-    if (!response.ok) throw new Error(`Companion HTTP ${response.status}`);
-    const body: unknown = await response.json();
-    if (stopped || url !== samples.url()) return false;
-    const now = clock();
-    if (now - started >= LATE_MS) throw new Error("Companion request timed out");
-    if (url === CATALOGUE) {
-      samples.acceptCatalogue(body);
-      if (settings) samples.configurePages(pages, settings.widgets.ram.source);
-    } else if (samples.accept(body, now)) {
-      freshAt = samples.sampleTime!;
-      if (now - freshAt < LATE_MS) {
-        liveSeen = true;
-        demo = undefined;
-        demoDeclined = false;
+    let received = false;
+    let offered = false;
+    try {
+      const response = await fetch(url);
+      if (stopped || url !== samples.url()) return false;
+      if (!response.ok) throw new Error(`Companion HTTP ${response.status}`);
+      received = true;
+      const body: unknown = await response.json();
+      if (stopped || url !== samples.url()) return false;
+      const now = clock();
+      const late = now - started >= LATE_MS;
+      const evaluator = url !== CATALOGUE && revision === alertRevision && alertEnabled && !(late && (demo || demoDeclined))
+        ? alerts : undefined;
+      let alertSample: AlertSample | undefined;
+      try {
+        if (!late || evaluator) {
+          if (url === CATALOGUE) {
+            samples.acceptCatalogue(body);
+            configureFeed();
+          } else if (samples.accept(body, late ? undefined : now, evaluator && ((sample) => {
+            alertSample = sample;
+          }))) {
+            freshAt = samples.sampleTime!;
+            if (now - freshAt < LATE_MS) {
+              sampleErrors.clear();
+              liveSeen = true;
+              demo = undefined;
+              demoDeclined = false;
+            }
+          }
+          // Only a live session can use the longer alert freshness window, including late replies.
+          if (alertSample && evaluator && liveSeen && !demo && !demoDeclined) {
+            offered = true;
+            evaluator.evaluate(alertSample);
+          }
+        }
+      } catch (error) {
+        if (!late) throw error;
+      }
+      if (late) throw new Error("Companion request timed out");
+      return true;
+    } finally {
+      if (!stopped && revision === alertRevision && alertEnabled && url !== CATALOGUE && !offered) {
+        // Only a missed poll can be bridged by the next reply's validated history.
+        if (received) alerts?.interrupt();
+        else alerts?.discardPending();
       }
     }
-    lastSampleError = undefined;
-    return true;
   }
 
   async function tick(): Promise<void> {
@@ -248,12 +500,14 @@ function main(): void {
     }
   }
 
-  async function close(): Promise<void> {
+  async function close(stopAudio?: Promise<void>): Promise<void> {
     try {
       // Clear after the last draw settles so its pixels cannot reappear after Back.
       await draw;
-      await device.DisplayClear({ application_name, element_ids: [...TILE_IDS] });
+      // The firmware rejects a list containing expired or absent element IDs.
+      await clearOwnedDisplay();
     } finally {
+      await stopAudio;
       setTimeout(unbind, 0);
     }
   }
@@ -264,8 +518,11 @@ function main(): void {
       saveDwell();
       storePage(pages[pageIndex]);
       stopped = true;
+      alerts?.cancel();
+      const stopAudio = cancelAlert();
       clearInterval(timer);
-      void close().catch(report);
+      cancelFade();
+      void close(stopAudio).catch(report);
     } else if (event.key === "ok" && event.action === "short") {
       const now = clock();
       if (demo) {
@@ -354,17 +611,20 @@ function main(): void {
   }
 
   function startDemo(now: number): void {
+    alerts?.interrupt();
     demo = new SampleWindow();
     demo.acceptCatalogue(DEMO_CATALOGUE);
     demo.configure(DEMO_COLS);
     demoPosition = HISTORY_SIZE;
+    demoStartedAt = now;
     // One row, not a full window: building 72 rows took about 5 s on the Bar. The graphs fill in as DEMO runs.
     demo.accept(demoBody(demoPosition, 1), now);
   }
 
   function rotate(now: number): boolean {
     // A page hidden under NO MAC or the Start notice, or about to be, stays put; paint() restarts its interval.
-    const hidden = displayed?.layout === "message" || toastAt !== undefined || (!demo && now >= noMacAt());
+    const hidden = displayed?.layout === "message" || displayed?.layout === "alert" ||
+      toastAt !== undefined || (!demo && now >= noMacAt());
     if (!rotating || !settings || hidden || now - shownAt < dwell * 1_000) return false;
     for (let step = 1; step < pages.length; step++) {
       const next = (pageIndex + step) % pages.length;
@@ -381,7 +641,8 @@ function main(): void {
     const now = clock();
     const rotated = rotate(now);
     const pressure = settings?.widgets.ram.source === "alternate" && Math.floor((now - ramAlternateAt) / RAM_READING_MS) % 2 === 1;
-    const ramChanged = pressure !== alternateRamPressure && pages[pageIndex]?.slots.includes("ram");
+    const ramChanged = pressure !== alternateRamPressure &&
+      pages[pageIndex]?.slots.some((slot) => slot === "ram" || slot === RAM_PRESSURE_HISTORY);
     alternateRamPressure = pressure;
     const toastEnded = toastAt !== undefined && now - toastAt >= TOAST_MS;
     if (toastEnded) {

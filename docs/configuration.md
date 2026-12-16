@@ -13,6 +13,7 @@ These are the steps in BUSY's guide, [Manage apps on BUSY Bar](https://docs.busy
 - [Widgets](#widgets)
 - [Units](#units)
 - [Colors and thresholds](#colors-and-thresholds)
+- [Threshold alerts](#threshold-alerts)
 - [Rotation](#rotation)
 - [Controls](#controls)
 - [DEMO and NO MAC](#demo-and-no-mac)
@@ -29,11 +30,13 @@ BusyMon has nine pages. Each page has a layout and a widget for each slot in tha
 | Four columns | 4 | The most widgets with graphs |
 | 2 x 2 grid | 4 | Four readings with current-value meters |
 
-![The five layouts, each shown on the Bar's display, and the eleven widgets](media/feature-layouts.png)
+![Centered three- and four-column pages above full-width RAM pressure history, a split CPU and GPU page and a 2 x 2 grid](media/feature-layouts.png)
+
+These examples use simulated readings. Three- and four-column pages center the tiles with two pixels between them. The full-width example uses the optional RAM pressure history widget.
 
 A 2 x 2 grid holds single-reading widgets. If a grid page contains a widget with more than one series (network, SSD, temperatures, fans, per-core CPU or power split), BusyMon shows that page as four columns instead.
 
-In **Display**, **Show percent** is off by default. On three-column pages, CPU, GPU and RAM readings omit `%`, and Power shows whole watts without `W`. The widgets use `CPU`, `GPU`, `RAM` and `PWR` when the label and reading fit. Three-digit readings use a one-letter label, such as `C 100` or `P 145`. Turn **Show percent** on to use one-letter labels with `%` for CPU, GPU and RAM and `W` for Power.
+In **Display**, **Show percent** is off by default. On three-column pages, CPU, GPU and RAM usage omit `%`, and Power shows whole watts without `W`. Memory pressure still shows `%`. The widgets use `CPU`, `GPU`, `RAM` and `PWR` when the label and reading fit. Three-digit readings use a one-letter label, such as `C 100` or `P 145`. Turn **Show percent** on to use one-letter labels with `%` for CPU, GPU and RAM and `W` for Power.
 
 Out of the box:
 
@@ -64,6 +67,7 @@ Any widget can go in any slot. A slot can also be **Empty**.
 | GPU | GPU utilization |
 | RAM | Memory used, as Activity Monitor reports it, or memory pressure. Choose with the widget's **Reading** setting. |
 | Memory pressure | The system's memory pressure reading |
+| RAM pressure history | Memory used and memory pressure in one graph: gray for memory used, with pressure filled in from the bottom in the color of the system's pressure level. Full width shows both readings. Narrower tiles show memory used, plus the pressure reading in the lower-right corner when RAM's **Show pressure % on narrow tiles** setting is on (off by default). The memory-used number follows RAM's color settings, as on the RAM tile; choose **System state** to color it by pressure level. |
 | Power | System power in watts, or chip power when system power is unavailable |
 | Power split | CPU, GPU and Neural Engine power, plus total system power (**P**). **P** replaces the DRAM column (**D**) from 1.0.0. |
 | SSD | Read and write rates |
@@ -80,9 +84,13 @@ Each widget has a **Show widget** switch. Turning it off clears the slots assign
 | | |
 | --- | --- |
 | ![SSD page with read and write rates and a line graph](media/screens/4.png)<br>SSD, full width | ![Per-core CPU page with one bar per core](media/screens/6.png)<br>Per-core CPU |
-| ![Fans page with fan speeds](media/screens/7.png)<br>Fans | ![CPU, GPU and RAM tiles in fixed colors](media/screens/8.png)<br>CPU, GPU and RAM in fixed colors |
+| ![Fans page with fan speeds](media/screens/7.png)<br>Fans | ![Memory pressure percentage above its history graph](media/screens/8.png)<br>Memory pressure |
 
-BusyMon rendered these frames from live readings on an Apple Silicon Mac. The images are enlarged ten times.
+The BUSY Bar Emulator rendered these default BusyMon pages from simulated Mac readings. The images are enlarged ten times.
+
+![Full-width RAM pressure history with memory used and pressure above a gray shell and colored pressure core](media/screens/11.png)
+
+RAM pressure history is an optional widget. This custom full-width page shows it with simulated readings.
 
 ## Units
 
@@ -137,6 +145,17 @@ A widget's levels apply only while its color mode is **Thresholds** or **Usage g
 
 On network, SSD and temperature pages, thresholds color only the readings, so each line keeps its own color.
 
+## Threshold alerts
+
+In **Setup → Threshold alerts**, turn on **Enable alerts** and select one metric. Alerts are off by default, including after an upgrade. They work while BusyMon is open, even when the selected metric is on another page.
+
+- **CPU** uses a utilization threshold from 1% to 99%, with 90% as the default. **Critical memory pressure** uses the Mac's reported critical state. The CPU threshold applies only to CPU.
+- **Sustain** is how long the reading must stay high before a cue. It defaults to 30 seconds. BusyMon waits for a current reading on the clear side before arming.
+- **Cooldown** sets how long to wait before another crossing can start. It defaults to 60 seconds. A crossing that starts during cooldown stays silent until the reading clears and crosses again.
+- **Output** defaults to **LED only**, which shows a labeled two-second cue. **LED + chime** adds one short sound at the Bar's current volume.
+
+BusyMon refreshes these settings about every 10 seconds while open. To apply edits immediately, restart it from the Bar's web interface.
+
 ## Rotation
 
 BusyMon rotates pages every five seconds by default. The **Rotation** settings are:
@@ -161,7 +180,7 @@ You can also set the interval on the Bar. Press Start and check the notice. If i
 
 The first time BusyMon opens, it shows a short welcome.
 
-When BusyMon starts and the companion does not answer, it starts **DEMO** after about three seconds. DEMO uses simulated readings and labels every screen that shows them. BusyMon returns to live readings when it receives a current sample from the companion.
+When BusyMon starts and the companion does not answer, it starts **DEMO** after about three seconds. DEMO uses simulated readings. The label in the lower-left corner dims after five seconds and brightens again at ten seconds so you can see the graph behind it. BusyMon returns to live readings when it receives a current sample from the companion.
 
 Press OK in DEMO for **NO MAC**, which alternates between a reminder to run the companion and a hint for returning to the demo. Press OK again to go back to DEMO.
 

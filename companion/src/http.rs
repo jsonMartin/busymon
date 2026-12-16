@@ -10,7 +10,7 @@ use crate::history::{History, Step, sample_time};
 use crate::metrics::valid_id;
 use crate::usb::{self, BAR, HOST};
 
-const PORT: u16 = 47210;
+pub(crate) const PORT: u16 = 47210;
 const USB_RECHECK: Duration = Duration::from_secs(5);
 const LOCAL_RECHECK: Duration = Duration::from_millis(100);
 const POLL_INTERVAL: Duration = Duration::from_millis(25);

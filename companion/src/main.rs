@@ -1,3 +1,4 @@
+mod doctor;
 mod history;
 mod http;
 mod metrics;
@@ -144,6 +145,9 @@ impl SampleSource for Macmon {
 }
 
 fn macmon_reading(metrics: macmon::Metrics, power_sys: Option<f64>) -> MacReading {
+    // macmon adds Energy Model deltas unchecked, so a counter reset can read as negative
+    // watts. The Bar rejects a whole reply that carries one, so a negative part is a gap.
+    let part = |watts: f32| (watts >= 0.0).then_some(f64::from(watts));
     MacReading {
         ram_used: Some(metrics.memory.ram_usage as f64),
         ram_total: Some(metrics.memory.ram_total as f64),
@@ -163,9 +167,9 @@ fn macmon_reading(metrics: macmon::Metrics, power_sys: Option<f64>) -> MacReadin
         gpu_temp: metrics.temp.gpu_temp_avg.map(f64::from),
         power_sys,
         power_chip: Some(f64::from(metrics.chip_power)),
-        power_cpu: Some(f64::from(metrics.cpu_power)),
-        power_gpu: Some(f64::from(metrics.gpu_power)),
-        power_ane: Some(f64::from(metrics.ane_power)),
+        power_cpu: part(metrics.cpu_power),
+        power_gpu: part(metrics.gpu_power),
+        power_ane: part(metrics.ane_power),
         power_dram: (metrics.ram_power.is_finite() && metrics.ram_power > 0.0)
             .then_some(f64::from(metrics.ram_power)),
         rx: metrics.net_in.map(|rate| rate as f64),
@@ -202,15 +206,34 @@ fn collect(history: &Mutex<History>) -> ! {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let synthetic = match env::args().skip(1).collect::<Vec<_>>().as_slice() {
-        [] => None,
-        [flag, scenario] if flag == "--synthetic" => Some(Synthetic::new(scenario.parse()?)),
-        _ => {
-            return Err(
-                "Usage: busymon-companion [--synthetic steady|ramp|missing|mixed-pages]".into(),
-            );
-        }
-    };
+    let args: Vec<_> = env::args().skip(1).collect();
+    let status = dispatch(&args, doctor::run, run_companion)?;
+    if status != 0 {
+        std::process::exit(status);
+    }
+    Ok(())
+}
+
+fn dispatch(
+    args: &[String],
+    doctor: impl FnOnce() -> i32,
+    companion: impl FnOnce(Option<Synthetic>) -> Result<(), Box<dyn Error>>,
+) -> Result<i32, Box<dyn Error>> {
+    let synthetic =
+        match args {
+            [command] if command == "doctor" => return Ok(doctor()),
+            [] => None,
+            [flag, scenario] if flag == "--synthetic" => Some(Synthetic::new(scenario.parse()?)),
+            _ => return Err(
+                "Usage: busymon-companion [doctor | --synthetic steady|ramp|missing|mixed-pages]"
+                    .into(),
+            ),
+        };
+    companion(synthetic)?;
+    Ok(0)
+}
+
+fn run_companion(synthetic: Option<Synthetic>) -> Result<(), Box<dyn Error>> {
     let mut random = [0_u8; 8];
     File::open("/dev/urandom")?.read_exact(&mut random)?;
     let epoch = u64::from_ne_bytes(random) & EPOCH_MASK;
@@ -372,6 +395,42 @@ mod tests {
                 [2, 12.5, 1.25],
                 [3, 21.0, null],
                 [4, null, null]
+            ])
+        );
+    }
+
+    #[test]
+    fn native_mapping_turns_negative_power_parts_into_gaps() {
+        let mut history = History::new(0);
+        for (tick, cpu_power, gpu_power, ane_power) in [
+            (0, 1.5, 2.0, 0.25),
+            (1, -0.5, -12.0, -0.25),
+            (2, 0.0, 0.0, 0.0),
+        ] {
+            let metrics = macmon::Metrics {
+                cpu_power,
+                gpu_power,
+                ane_power,
+                ..macmon::Metrics::default()
+            };
+            history.push(
+                Duration::from_secs(tick),
+                macmon_reading(metrics, None).observations(),
+            );
+        }
+        let snapshot = serde_json::to_value(history.snapshot(
+            history::Step::Second,
+            0,
+            &["power.cpu", "power.gpu", "power.ane"],
+            Duration::from_secs(2),
+        ))
+        .unwrap();
+        assert_eq!(
+            snapshot["rows"],
+            json!([
+                [1, 1.5, 2.0, 0.25],
+                [2, null, null, null],
+                [3, 0.0, 0.0, 0.0]
             ])
         );
     }

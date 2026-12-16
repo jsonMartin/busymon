@@ -46,7 +46,6 @@ The last work that went into the release:
 
 - **Linux and Windows companions.** Both are written and in review. The Linux companion is tested over a simulated link, and the Windows companion compiles but has not been run on Windows. They follow version 1, each with its own installer path.
 - **Manage pages on the Bar.** Pick a layout, then a widget for each slot, and keep any number of pages in any order. Each widget's own settings stay in the Bar's settings.
-- **Threshold alerts in BusyMon.** When a reading passes a level you set, BusyMon jumps to its page and highlights it.
 - **Recent peaks on narrow tiles and the grid.** CPU, GPU, RAM, memory pressure and power mark their highest reading of the last minute, with a dotted line on graphs and a marker on the grid's meter. A tile that shows 15 seconds of history, or none, then still shows how now compares with the last minute.
 - **A menu bar app.** The companion becomes a menu bar app with start at login and a status display, on macOS first, then Linux, starting with Omarchy, and possibly Windows. The BUSY Bar becomes optional: the app is useful on its own and drives the Bar when one is connected.
 - **Usage analysis.** Describes in plain language how your system has been performing and which apps use the most resources. It runs offline on your Mac with Apple's Foundation Models by default, and you can choose to route it to another AI provider instead.

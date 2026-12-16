@@ -2,6 +2,7 @@ name: Dependency licenses
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [develop, main]
 
@@ -12,13 +13,82 @@ jobs:
   companion:
     name: Companion dependency licenses
     runs-on: ubuntu-24.04
+    env:
+      RUST_VERSION: "1.100.1"
+      CARGO_DENY_VERSION: "0.22.3"
+      CARGO_DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+      POLICY: companion/deny.toml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
-        with:
-          manifest-path: companion/Cargo.toml
-          rust-version: "1.100.1"
-          arguments: --locked
-          command: check licenses bans sources
+
+      - name: Install Rust and cargo-deny
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+          name="cargo-deny-$CARGO_DENY_VERSION-x86_64-unknown-linux-musl"
+          curl -fsSL -o "$RUNNER_TEMP/$name.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY_VERSION/$name.tar.gz"
+          echo "$CARGO_DENY_SHA256  $RUNNER_TEMP/$name.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+
+      - name: Require a reason for every policy exception
+        shell: python3 {0}
+        run: |
+          import os, re, sys, tomllib
+
+          text = open(os.environ["POLICY"], encoding="utf-8").read()
+          cfg = tomllib.loads(text)
+          graph, licenses = cfg.get("graph", {}), cfg.get("licenses", {})
+          errors = []
+
+          # cargo-deny rejects reason fields on license exceptions. Match each
+          # documented inline table against the parsed policy, including legacy names.
+          documented = []
+          for line in text.splitlines():
+              match = re.fullmatch(r"\s*(\{.*\}),?\s*#\s*Reason:\s*\S.*", line)
+              if match:
+                  documented.append(tomllib.loads("entry = " + match[1])["entry"])
+          for section, key in (("licenses", "exceptions"), ("licenses", "clarify"),
+                               ("bans", "skip"), ("bans", "skip-tree"), ("graph", "exclude")):
+              for entry in cfg.get(section, {}).get(key, []):
+                  if isinstance(entry, dict) and (entry.get("reason") or "").strip():
+                      continue
+                  if entry not in documented:
+                      errors.append(f"[{section}] {key} entry needs a written reason.")
+                  else:
+                      documented.remove(entry)
+          # These settings would exempt whole crates or dependency kinds without naming them.
+          if (licenses.get("private", {}).get("ignore") or graph.get("exclude-unpublished")
+                  or graph.get("exclude-dev") or graph.get("targets")
+                  or not graph.get("all-features") or not licenses.get("include-dev")):
+              errors.append("The policy must check unpublished crates, every target, "
+                            "all features and dev dependencies.")
+
+          for error in errors:
+              print(f"::error file={os.environ['POLICY']}::{error}")
+          sys.exit(1 if errors else 0)
+
+      - name: Check every Rust workspace and standalone crate
+        run: |
+          set -euo pipefail
+          # Each tracked manifest resolves to its workspace root; a crate that cargo
+          # cannot place in a workspace fails here instead of being skipped.
+          roots=$(git ls-files -z -- ':(glob)**/Cargo.toml' \
+            | xargs -0 -I{} cargo locate-project --workspace --message-format plain --manifest-path {} \
+            | sort -u)
+          test -n "$roots"
+          while IFS= read -r root; do
+            echo "Checking $root"
+            # License exceptions match package names regardless of origin.
+            metadata="$RUNNER_TEMP/metadata.json"
+            cargo metadata --manifest-path "$root" --locked --all-features --format-version 1 > "$metadata"
+            jq -e --arg manifest "$PWD/companion/Cargo.toml" '
+              all(.packages[]; .name != "busymon-companion" or .manifest_path == $manifest)
+              or error("The companion license exception is reserved for its own manifest.")
+            ' "$metadata"
+            cargo-deny --manifest-path "$root" --metadata-path "$metadata" --config "$POLICY" --locked --workspace \
+              check licenses bans sources
+          done <<< "$roots"

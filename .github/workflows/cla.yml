@@ -1,0 +1,43 @@
+name: CLA Assistant
+
+'on':
+  pull_request_target:
+    types: [opened, synchronize, closed]
+  issue_comment:
+    types: [created]
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: write
+  statuses: write
+
+jobs:
+  cla:
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+      (github.event.comment.body == 'I have read the BusyMon contribution terms v1.0 in CLA.md and I agree to them.' ||
+      github.event.comment.body == 'recheck'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PERSONAL_ACCESS_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+        with:
+          path-to-document: 'https://github.com/jsonMartin/busymon/blob/develop/CLA.md'
+          # A new CLA version must use a new signatures path (for example signatures/version2/cla.json) so contributors re-sign.
+          path-to-signatures: 'signatures/version1/cla.json'
+          branch: 'main'
+          remote-organization-name: 'jsonMartin'
+          remote-repository-name: 'busymon-cla-signatures'
+          allowlist: 'jsonMartin,dependabot[bot],coderabbitai[bot],github-actions[bot]'
+          lock-pullrequest-aftermerge: false
+          custom-pr-sign-comment: 'I have read the BusyMon contribution terms v1.0 in CLA.md and I agree to them.'
+          custom-notsigned-prcomment: |-
+            Read [CLA.md](https://github.com/jsonMartin/busymon/blob/develop/CLA.md) and sign by posting a comment with exactly this text:
+
+            I have read the BusyMon contribution terms v1.0 in CLA.md and I agree to them.
+
+            Comment `recheck` to run the check again.

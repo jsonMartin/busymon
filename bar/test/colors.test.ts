@@ -99,7 +99,6 @@ const withPressure = fixtureFrame(true);
 for (const widget of WIDGETS) {
   test(`${widget} XPM stays within the firmware palette in every configured layout and color mode`, () => {
     for (const layout of Object.keys(LAYOUT_SLOTS) as Layout[]) {
-      // The DEMO badge sits in the bottom-left tile, so the widget goes there to share its palette.
       const slot = layout === "grid" ? 3 : 1;
       const [page] = normalizeSettings({
         page_1: { layout, slot_1: "none", slot_2: "none", slot_3: "none", slot_4: "none", [`slot_${slot}`]: widget },
@@ -110,7 +109,6 @@ for (const widget of WIDGETS) {
         for (const demo of [false, true]) {
           const rendered = renderTiles(frame, page, { ...defaults, [widget]: { ...defaults[widget], mode } }, { demo });
           const index = page.slots.indexOf(widget);
-          const badged = demo && index === (page.layout === "grid" ? 2 : 0);
           const [, header, ...lines] = rendered[index].data.split("\n");
           const [width, height, count, cpp] = header.split(" ").map(Number);
           expect(count).toBeLessThanOrEqual(32);
@@ -119,11 +117,11 @@ for (const widget of WIDGETS) {
           expect(entries.every((entry) => /^\S c #[0-9A-F]{6}$/.test(entry))).toBe(true);
           const keys = new Set(entries.map((entry) => entry[0]));
           expect(keys.size).toBe(count);
-          expect(keys.has("*")).toBe(badged);
+          expect(keys.has("*")).toBe(false);
           // Multi-reading tiles carry a shared ramp alongside their fixed series colors.
           if (mode === "thresholds") {
             const expected = widget === "power_split" ? 25 : isPaired(widget) ? 21 : widget === "fans" ? 17 : 29;
-            expect(count).toBe(expected + Number(badged));
+            expect(count).toBe(expected);
           }
           const rows = lines.slice(count);
           expect(rows).toHaveLength(height);

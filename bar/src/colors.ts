@@ -12,7 +12,7 @@ const THRESHOLD_SCALE = {
   pressure: 0.01, fans: 1, cores: 0.01, power_split: 1,
 };
 // XNU reports normal, warning and critical memory pressure in this order.
-const PRESSURE_LEVELS = [1, 2, 4];
+export const PRESSURE_LEVELS = [1, 2, 4];
 // The first three pairs keep the low, mid and high keys. The rest are reserved for blends.
 const PRIMARY_RAMP_KEYS = "GgYyRrDdEeFfHhIiJjKkMmNnOoPp";
 
