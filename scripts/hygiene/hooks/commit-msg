@@ -1,0 +1,3 @@
+#!/bin/sh
+# Opt in per clone: git config core.hooksPath scripts/hygiene/hooks
+exec python3 -I "$(git rev-parse --show-toplevel)/scripts/hygiene/spec_check.py" message "$1"
