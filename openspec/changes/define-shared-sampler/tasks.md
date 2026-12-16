@@ -5,7 +5,7 @@
 - [ ] Verify reuse rights for each file and dependency before integration. Test a short socket path and peer checks in both launch orders.
 
 - [ ] Test simultaneous login and transient starts, owner crash, generation change and takeover.
-- [ ] Use the `doctor` probes. Test a loaded KeepAlive job, late legacy start, occupied port and unknown state. Verify refusal and backoff.
+- [ ] Test `doctor` refusal and backoff for loaded KeepAlive, late legacy start, busy port and unknown state.
 
 ## 2. Sampling and protocol
 
@@ -16,16 +16,16 @@
 ## 3. Bar feed
 
 - [ ] Compare companion and service bytes for identical synthetic `/v2/metrics` and `/v2/samples`. Cover steps 1 and 5, `after`, gaps, missing IDs and 48 IDs. Run `cargo test --locked` in `companion/` and `bun test` in `bar/`.
-- [ ] On a physical Bar, verify that no listener exists before verification, and check invalid peers, link loss and retry.
+- [ ] On a physical Bar, verify that no listener exists before verification, and test user switches, invalid peers, link loss and retry.
 
 ## 4. History
 
-- [ ] Test opt-in, skip, status, baselines, disable mid-flush, zero cap, unconfirmed edits, budgets, stalls, crashes, erase races, denial and restart. Exclude processes and `ext.` data. Check bad IDs, tier gaps, clock changes and terminal defaults against unchanged Bar views.
+- [ ] Test opt-in, skip, decline, logout, status, baselines, disable mid-flush, zero cap, unconfirmed edits, budgets, stalls, crashes, erase races, denial and restart. Exclude processes and `ext.` data. Check bad IDs, tier gaps, clock changes and terminal defaults against unchanged Bar views.
 
 ## 5. Config
 
 - [ ] Publish reader and writer fixtures covering absent files, schema 1, nested unknown keys, typed `ext.` values, invalid values, unsupported schemas, malformed JSON and symlinks.
-- [ ] Race writers on identical and distinct keys. Kill the writer before and after rename.
+- [ ] Race same and distinct keys. Kill writers around rename.
 - [ ] Include migration, duplicate-key, future-revision, null versus absent and revision exhaustion fixtures.
 - [ ] Run all Rust read/write fixtures directly and via the service. Reuse in native tests.
 

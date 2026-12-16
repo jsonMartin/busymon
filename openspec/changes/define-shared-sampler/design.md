@@ -40,7 +40,7 @@ Size for one day at 1 Hz, minutes through day 30 and hours through day 365. The 
 | `history_mib` | integer | 256 | 0–4096 MiB. |
 | `temperature_unit` | string | `"celsius"` | `"celsius"`, `"fahrenheit"` |
 
-Only the service commits recording choices and budget confirmations. Persist confirmation across restarts. File edits alone cannot enable writes or change the active cap.
+File edits alone cannot enable recording or change the cap.
 
 Use revisions 0 to 2^53 − 1. Optional defaulted keys keep schema 1. Type or meaning changes require a new version and pure ordered migration.
 
@@ -50,6 +50,4 @@ Preserve numeric text. Use owner-only files (0600) under a user-owned 0700 direc
 
 ## Clients
 
-Send CLI diagnostics to stderr. Use ratatui for the TUI.
-
-Before building the TUI, prove 1 Hz redraw, resize handling and terminal restoration after a panic.
+Send CLI diagnostics to stderr. Gate TUI work on the ratatui proof.

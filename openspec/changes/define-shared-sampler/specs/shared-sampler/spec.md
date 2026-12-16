@@ -14,7 +14,7 @@ One kernel-released exclusive lock SHALL allow at most one sampler per user. Eac
 - **THEN** a waiting instance takes the lock and starts a new generation, and clients discard their cursors and subscribe again.
 
 ### Requirement: Legacy companion and consent
-The service SHALL suspend sampling and USB serving if an incompatible job is loaded, a legacy collector runs or detection is ambiguous. Local conflict reporting stays available. No service or client SHALL register, enable, replace or remove a login job, or stop a legacy job, without explicit user action. An authorized rollback SHALL stop the new owner before restoring the previous job state.
+The service SHALL suspend sampling and USB on legacy jobs, competing collectors or ambiguity. Report conflicts locally. Require explicit user action to register, enable, replace or remove login jobs or stop legacy jobs. Stop the new owner before restoring prior job state on authorized rollback.
 
 #### Scenario: A legacy KeepAlive job is running
 - **WHEN** an incompatible legacy job loads before or after startup, another process holds the Bar listener, or a probe result is unknown
@@ -36,7 +36,7 @@ Only the owner SHALL read native sources. It SHALL keep the existing readers and
 - **THEN** those values are null in the batch and in the Bar rows, and zero readings stay zero.
 
 ### Requirement: Batched monotonic samples
-The owner SHALL sample once per second and publish one batch per tick. Each batch SHALL carry a sequence number that rises by one, a monotonic time that includes sleep, and one value per descriptor. Each field SHALL retain its original capture time. Expired fields become null independently. Rates restart with a fresh baseline after wake, source changes or resets. Each generation SHALL carry its start time in UTC. Null SHALL mean no reading, and zero SHALL mean a measured zero.
+The owner SHALL publish one batch per second with sequence increasing by one, sleep-inclusive monotonic time and one value per descriptor. Keep each capture time and UTC generation start. Expire fields independently to null (missing). Zero is measured. Reset rate baselines on wake, source change or reset.
 
 #### Scenario: The Mac sleeps
 - **WHEN** the Mac sleeps for a minute and wakes
@@ -69,10 +69,14 @@ Each subscriber SHALL have a bounded queue. No subscriber SHALL block sampling o
 
 #### Scenario: A subscriber stalls
 - **WHEN** a client stops reading
-- **THEN** the service drops that client's oldest queued batches and sends one lag notice with the skipped range. The client can recover retained batches in pages and sees older missing ranges as gaps.
+- **THEN** drop its oldest batches, send one skipped-range notice and allow paged recovery with gaps for expired batches.
 
 ### Requirement: Unchanged Bar feed
-The service SHALL serve `GET /v2/metrics` and `GET /v2/samples` byte for byte as the current companion does, with the same validation and status codes. It SHALL serve them only on `10.0.4.21:47210`, to peer `10.0.4.20`, after the Bar is verified. It SHALL bind no TCP listener before verification, close it on failed revalidation and keep out-of-tree extension data off USB.
+Only the active user's service SHALL serve `GET /v2/metrics` and `GET /v2/samples` with unchanged bytes, validation and status codes. Bind TCP only after Bar verification on `10.0.4.21:47210` for `10.0.4.20`. Close on failed revalidation. Exclude extension data.
+
+#### Scenario: User switch
+- **WHEN** the active user changes or becomes unknown
+- **THEN** close the old listener. Only a verified active user may revalidate USB and bind.
 
 #### Scenario: Same inputs, same bytes
 - **WHEN** the current companion and the service receive identical synthetic batches, epoch and clock
@@ -87,10 +91,14 @@ The CLI SHALL print status, catalogue, snapshots and windows as JSON and stream 
 
 #### Scenario: No service is running
 - **WHEN** a live client starts without an owner
-- **THEN** it starts the selected transient owner when safe, or reports the conflict. The transient owner exits after the last client disconnects unless continuous collection is enabled.
+- **THEN** it starts the selected transient owner when safe, or reports the conflict. The transient owner exits after the last client unless recording is enabled.
 
 ### Requirement: Recording choice
-The service SHALL gate only new disk history on explicit opt-in via shared `settings.history_recording` (default off). First interactive CLI/TUI onboarding while undecided SHALL recommend recording without preselection and explain stored system metrics, local location and disk cap. Settings SHALL offer the choice anytime, current usage, recorded span, cap and separate delete.
+The service SHALL gate only new disk history on explicit opt-in via shared `settings.history_recording` (default off). First interactive CLI/TUI onboarding while undecided SHALL recommend recording without preselection and explain stored system metrics, local storage path and disk cap. Settings SHALL offer this choice anytime, recording status, disk use, span, cap and separate delete.
+
+#### Scenario: Decision
+- **WHEN** the key is absent
+- **THEN** treat it as undecided. An explicit false declines without repeat prompts.
 
 #### Scenario: No choice
 - **WHEN** no confirmed opt-in exists, including skipped onboarding or an unattended first run
@@ -99,6 +107,10 @@ The service SHALL gate only new disk history on explicit opt-in via shared `sett
 #### Scenario: Recording changes
 - **WHEN** enabled
 - **THEN** keep the owner recording new ticks after clients close, without installing a login job. On disable stop immediately, discard pending writes and keep prior history. Never backfill.
+
+#### Scenario: Logout
+- **WHEN** login starts without an owner
+- **THEN** show recording as stopped until service restart. Offer automatic login start only by separate opt-in.
 
 ### Requirement: Local system history
 The service SHALL store only built-in system samples in owner-only files, excluding process identities and `ext.` data. Roll up older data and evict oldest buckets within a positive `settings.history_mib`. Zero SHALL pause without erasure. Writes SHALL never delay sampling or USB. Erase and budget changes SHALL require separate user confirmations.
@@ -116,7 +128,7 @@ The service SHALL store only built-in system samples in owner-only files, exclud
 - **THEN** clear stored samples, rollups and queued batches. No restart or late flush restores them.
 
 ### Requirement: History ranges
-The local API SHALL serve the entire retained system range to verified same-user readers including out-of-tree clients under `ext.`, with live units, availability, nulls and gaps. Requests specify UTC [start, end), resolution and metric IDs. Without an owner return unavailable without starting collection.
+The local API SHALL serve the entire retained system range to verified same-user readers including out-of-tree readers, with live units, availability, nulls and gaps. Requests specify UTC [start, end), resolution and metric IDs. Without an owner return unavailable without starting collection.
 
 #### Scenario: Mixed tiers
 - **WHEN** requested detail has expired
@@ -138,7 +150,11 @@ New CLI/TUI views SHALL default to 60 live seconds with an override and show typ
 - **THEN** the 600-sample ring and 72-second and six-minute views remain intact.
 
 ### Requirement: Shared config file
-Terminal and native clients SHALL share `~/Library/Application Support/BusyMon/config.json`. The UTF-8 JSON object SHALL have integer `schema_version` 1, a `revision` integer that increments on each successful write, and a `settings` object. Invalid known values SHALL read as defaults and be rejected on write. Clients unable to access the file SHALL use the same operations through the authorized service or report unavailability without creating another file.
+Terminal and native clients SHALL share `~/Library/Application Support/BusyMon/config.json`. Use UTF-8 JSON, integer `schema_version` 1, integer `revision` incremented per write and a `settings` object. Reject invalid known values on write and default them on read. If inaccessible, use the authorized service or report failure. Never fork config.
+
+#### Scenario: History controls
+- **WHEN** changing `history_recording` or `history_mib`
+- **THEN** only the service SHALL commit the choice, using the same revision checks. Persist confirmations outside editable config in service-owned state. Require a matching opt-in before recording, including after restart.
 
 #### Scenario: Missing or partial file
 - **WHEN** the file is absent or omits a setting
@@ -168,7 +184,7 @@ Each write SHALL take an exclusive lock and reread the file under that lock. It 
 
 #### Scenario: Concurrent writers
 - **WHEN** two clients write from the same revision
-- **THEN** changes to different keys both apply, one after the other. A writer whose key changed since it read the file is rejected as stale, and it can reread the file and retry.
+- **THEN** merge disjoint edits serially. Reject changed target keys as stale until reread.
 
 #### Scenario: Interrupted write
 - **WHEN** a writer is killed at any point
