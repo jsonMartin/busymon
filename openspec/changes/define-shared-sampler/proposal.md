@@ -2,42 +2,39 @@
 
 ## Why
 
-Reading GPU statistics can restart the measurement window, including when macmon reads it indirectly. One sampler supplies the Bar, terminal and native clients. A shared file lets the terminal and native clients update preferences without losing each other’s changes.
+Reading GPU statistics resets the measurement window. One sampler supplies the Bar, terminal and native clients. Shared settings prevent lost edits.
 
 ## What Changes
 
-- A sampler service for each user owns every native read at 1 Hz, including all direct and implicit GPU reads. An exclusive lock chooses the one instance that runs it.
-- The existing Rust readers keep their behavior. A single adapter calls macmon 0.12.2.
-- Clients reach the service only through a versioned local protocol with negotiation, bounded frames and flow control.
-- `GET /v2/metrics` and `GET /v2/samples` stay byte-identical on the verified USB link.
-- Build the standalone JSON CLI and ratatui TUI in parallel with the native client’s migration.
-- A config contract defines one JSON file for each user, which the TUI and the native client both read and write.
+- One locked 1 Hz service owns native reads, including macmon 0.12.2.
+- A versioned local protocol provides live samples and bounded local system history.
+- The JSON CLI and ratatui TUI progress alongside native migration. Both interfaces share one config file.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `shared-sampler`: the service, its protocol and clients, the Bar feed and shared preferences.
+- `shared-sampler` covers the service, clients, USB feed, preferences and history.
 
 ## Supersedes
 
-This change replaces the sessions and client bindings in `extract-busymon-core` with one locked service per user. One 1 Hz clock replaces supplemental schedules. Keep batching, descriptors, gaps, the `ext.` prefix, lag and release pins. Omit process measurements and extra USB queries.
+Replace sessions and bindings in `extract-busymon-core` with one service per user. One clock replaces supplemental schedules. Keep batching, descriptors, gaps, `ext.`, lag reporting and release pins. Omit process measurements and extra USB queries.
 
 ## Impact
 
-The companion gains a service mode while preserving the installed command and synthetic mode. The Bar app, its install path and the `/v2` format do not change.
+Preserve all current behavior, including installed commands, synthetic mode, Bar installation and the verified USB format.
 
 ## Non-goals
 
-- A separate change covers native client migration.
+- Native migration is separate.
 - Comparative profiling waits for beta.
-- Linux readers are outside this change.
-- Packaging, signing and distribution remain separate.
-- USB API changes and faster sampling are out of scope.
+- Linux readers are separate.
+- Packaging, signing and distribution are separate.
+- USB changes and faster sampling are excluded.
 
 ## Open questions
 
-- What are the socket path and discovery rule?
-- Which shared container or authorized service path can a sandboxed client use for discovery and preferences?
-- What frame and queue bounds pass the largest supported catalogue fixture?
-- Does the ratatui proof pass on the supported terminals?
+- How do clients discover the socket?
+- Which shared container or service path can sandboxed clients use for discovery and settings?
+- What frame and queue bounds fit the largest catalogue fixture?
+- Does the ratatui proof pass on supported terminals?

@@ -18,6 +18,10 @@
 - [ ] Feed the current companion and the service identical synthetic inputs and compare the bytes of `/v2/metrics` and `/v2/samples`. Cover steps 1 and 5, `after`, gaps, missing IDs and 48 IDs. Run `cargo test --locked` in `companion/` and `bun test` in `bar/`.
 - [ ] On a physical Bar, verify that no listener exists before verification, and check invalid peers, link loss and retry.
 
+## Local history
+
+- [ ] Test budgets, rollups, full disk, crash, erase during flush and restart. Compare range responses across clients, tiers, gaps and clock changes. Verify terminal defaults and unchanged Bar views.
+
 ## 4. Config
 
 - [ ] Publish reader and writer fixtures covering absent files, schema 1, nested unknown keys, typed `ext.` values, invalid values, unsupported schemas, malformed JSON and symlinks.
