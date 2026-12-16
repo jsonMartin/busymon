@@ -38,7 +38,7 @@ Size for one day at 1 Hz, minutes through day 30 and hours through day 365. The 
 
 | Setting | Type | Default | Valid values |
 | --- | --- | --- | --- |
-| `history_mib` | integer | 256 | 1–4096 MiB. Zero stops writes and clears history after confirmation. |
+| `history_mib` | integer | 256 | 0–4096 MiB. Zero pauses writes without erasure. File edits alone never change the active budget. The service applies changes only after confirmation. |
 | `temperature_unit` | string | `"celsius"` | `"celsius"`, `"fahrenheit"` |
 
 `revision` runs from 0 to 2^53 − 1. Adding an optional setting with a default keeps schema 1. Changing a setting's type or meaning needs a new schema version and a pure, ordered migration step. A reader migrates in memory, and only the next successful write stores the migrated form.
