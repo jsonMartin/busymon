@@ -100,6 +100,19 @@ class Base(unittest.TestCase):
 
 
 class TextRules(Base):
+    def test_renamed_source_attributes_cannot_hide_text(self):
+        contents = "ordinary text\n" * 100
+        base = self.repo.commit({".gitattributes": "old.md -diff\n", "old.md": contents})
+        self.repo.git("mv", "old.md", "new.md")
+        self.repo.write({"new.md": contents + HOME + "work\n"})
+        self.repo.git("add", "new.md")
+        staged = self.repo.check("staged")
+        head = self.repo.commit({})
+        for result in [staged, self.repo.check("range", base, head)]:
+            with self.subTest(result=result):
+                self.assertNotEqual(result[0], 0)
+                self.assertIn("new.md", result[1])
+
     def test_attributes_cannot_hide_text(self):
         self.repo.write({".gitattributes": "notes.md -diff\n", "notes.md": HOME + "work\n"})
         self.repo.git("add", "-A")
@@ -193,6 +206,11 @@ class TextRules(Base):
 
 
 class OpenSpecRules(Base):
+    def test_top_level_rename_cannot_skip_pairs(self):
+        files = valid_change()
+        files[f"{CHANGE}/specs/thing/spec.md"] = "# RENAMED Requirements\n\n### Requirement: Old\n"
+        self.assertFails(self.range_of(files), "delta section")
+
     def test_rename_requires_pairs(self):
         path = f"{CHANGE}/specs/thing/spec.md"
         header = "## RENAMED Requirements\n"

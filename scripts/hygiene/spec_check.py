@@ -144,10 +144,14 @@ def changed_paths(args):
     return [safe_path(p) for p in out.split(b"\0") if p]
 
 
+# Rename detection must match for the binary guard and the text hunks.
+PATCH_OPTIONS = ("--no-ext-diff", "--no-textconv", "--no-relative", "-M")
+
+
 def added_lines(args):
     """Yield (path, line number, text) for every added line, with rename detection."""
     out = git(
-        "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "-M", "-U0",
+        "diff", "--no-color", *PATCH_OPTIONS, "-U0",
         "--src-prefix=a/", "--dst-prefix=b/", *args,
     )
     path, in_hunk, n = None, False, 0
@@ -190,11 +194,18 @@ def scan(text, rules, where):
 
 def scan_added(args):
     # Attributes can suppress text hunks. Only skip actual binary blobs.
-    stats = git("diff", "--numstat", "-z", "--no-renames", "--no-relative",
-                "--no-ext-diff", "--no-textconv", "--diff-filter=AMT", *args)
-    for row in stats.split(b"\0"):
-        if row.startswith(b"-\t-\t"):
-            path = safe_path(row[4:])
+    stats = git("diff", *PATCH_OPTIONS, "--numstat", "-z", "--diff-filter=AMRT", *args)
+    fields = iter(stats.split(b"\0"))
+    for row in fields:
+        if not row:
+            break
+        added, removed, target = row.split(b"\t", 2)
+        if not target:
+            # With -z, a rename carries two extra fields, source then destination.
+            next(fields)
+            target = next(fields)
+        if added == removed == b"-":
+            path = safe_path(target)
             revision = "" if args == ["--cached"] else args[-1]
             data = git("cat-file", "blob", f"{revision}:{path}")
             if b"\0" not in data[:8000]:
@@ -303,7 +314,9 @@ def check_spec(path, text):
         if level <= 3:
             close()
             req = None
-        if level <= 2:
+        if level == 1:
+            section = None
+        elif level == 2:
             d = re.fullmatch(r"(ADDED|MODIFIED|REMOVED|RENAMED) Requirements", title)
             section = d.group(1) if d else None
             delta = delta or bool(d)
