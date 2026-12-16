@@ -18,11 +18,11 @@ Share one GPU window and prevent lost edits.
 
 ## Supersedes
 
-Replace `extract-busymon-core` sessions, bindings and schedules with one service and clock per user. Keep release pins. Omit process sampling and extra USB queries.
+Replace `extract-busymon-core` sessions, bindings and schedules with one service and clock per user. Keep lag reporting and release pins. Omit process sampling and extra USB queries.
 
 ## Impact
 
-Preserve installed commands, synthetic mode, Bar setup and USB format.
+Preserve all current behavior, including commands, synthetic mode, Bar setup and USB format.
 
 ## Non-goals
 

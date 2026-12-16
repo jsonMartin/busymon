@@ -69,7 +69,7 @@ Each subscriber SHALL have a bounded queue. No subscriber SHALL block sampling o
 
 #### Scenario: A subscriber stalls
 - **WHEN** a client stops reading
-- **THEN** drop its oldest batches, send one skipped-range notice and allow paged recovery with gaps for expired batches.
+- **THEN** drop its oldest batches, send one lag notice with the skipped range and allow paged recovery with gaps for expired batches.
 
 ### Requirement: Unchanged Bar feed
 Only the active user's service SHALL serve `GET /v2/metrics` and `GET /v2/samples` with unchanged bytes, validation and status codes. Bind TCP only after Bar verification on `10.0.4.21:47210` for `10.0.4.20`. Close on failed revalidation. Exclude extension data and all identities, including process and app names.
@@ -139,7 +139,7 @@ The local API SHALL serve the entire retained system range to verified same-user
 - **THEN** return a typed refusal.
 
 ### Requirement: Recorded context
-Only after opt-in, the local history API SHALL provide usual bands for live charts, today's observed peak temperature and worst memory pressure since local midnight, and a host-only “busier than usual” flag. Show the daily summary, live chart bands and menu bar flag. Defer Bar delivery until an explicit capability request preserves v2. Only local views may add a top app name without drill-down, pending retention approval. Never include it in the API.
+Only after opt-in, the local history API SHALL provide usual bands for live charts, today's observed peak temperature and worst memory pressure since local midnight, and a host-only “busier than usual” flag. Show the daily summary and bands in terminal views. Native clients may use the flag. Defer Bar delivery until an explicit capability request preserves v2. Exclude app and process names from the API.
 
 #### Scenario: Today
 - **WHEN** a local day starts
@@ -150,7 +150,7 @@ Only after opt-in, the local history API SHALL provide usual bands for live char
 - **THEN** suppress affected context, show gaps and preserve live readings.
 
 ### Requirement: Compatible terminal defaults
-New CLI/TUI views SHALL default to 60 live seconds with an override and show available context. Preserve existing CLI, companion and Bar behavior.
+New CLI/TUI views SHALL show recent readings and available context. The client default is 60 seconds, overridable without changing the protocol. Preserve existing CLI, companion and Bar behavior.
 
 #### Scenario: Concurrent views
 - **WHEN** opening a terminal during Bar rotation
