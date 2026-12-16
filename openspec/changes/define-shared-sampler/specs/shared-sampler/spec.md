@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: One sampler per user
-The system SHALL run at most one sampler owner per user. An exclusive lock SHALL choose the owner, and the kernel SHALL release it when the owner exits. Each new owner SHALL start a new generation. The lock, socket and config paths SHALL be fixed for each user.
+One kernel-released exclusive lock SHALL allow at most one sampler per user. Each owner starts a new generation. Fix lock, socket and config paths per user.
 
 #### Scenario: Two starts race
 - **WHEN** a transient start and a login start run at the same time
@@ -54,7 +54,7 @@ Each descriptor SHALL give the metric's ID, name, unit, attributes, optional max
 - **THEN** its descriptor reports it as unavailable or unsupported, and its values are null, never zero.
 
 ### Requirement: Versioned local protocol
-Clients SHALL reach the service only through a local socket for each user, which admits only peers under the service's user ID. The first exchange SHALL settle on the highest version both sides support, or return a typed refusal. Before subscribing, clients SHALL discover limits and capabilities. Unknown optional fields may be ignored. Refuse unsupported required capabilities and unauthorized scopes. Frames SHALL be length-prefixed and bounded in size.
+Use only a same-user local socket. Peers SHALL first negotiate the highest common version or return a typed refusal. Discover limits and capabilities before subscribing. Ignore unknown optional fields. Refuse missing required capabilities and unauthorized scopes. Bound and length-prefix frames.
 
 #### Scenario: Incompatible or hostile peer
 - **WHEN** a peer offers no version the service supports, runs as another user, or sends an oversize or malformed frame
@@ -89,11 +89,26 @@ The CLI SHALL print status, catalogue, snapshots and windows as JSON and stream 
 - **WHEN** a live client starts without an owner
 - **THEN** it starts the selected transient owner when safe, or reports the conflict. The transient owner exits after the last client disconnects unless continuous collection is enabled.
 
+### Requirement: Recording choice
+The service SHALL gate only new disk history on explicit opt-in via shared `settings.history_recording` (default off). First interactive CLI/TUI onboarding while undecided SHALL recommend recording without preselection and explain stored system metrics, local location and disk cap. Settings SHALL offer the choice anytime, current usage, recorded span, cap and separate delete.
+
+#### Scenario: No choice
+- **WHEN** no confirmed opt-in exists, including skipped onboarding or an unattended first run
+- **THEN** persist no samples. Live output continues. Scripts never prompt.
+
+#### Scenario: Recording changes
+- **WHEN** enabled
+- **THEN** keep the owner recording new ticks after clients close, without installing a login job. On disable stop immediately, discard pending writes and keep prior history. Never backfill.
+
 ### Requirement: Local system history
-The service SHALL persist only built-in system samples in local owner-only files, excluding process identities and `ext.` data. It SHALL roll up older data and evict oldest buckets within `settings.history_mib`. Writes SHALL never delay sampling or USB. Erase and budget changes SHALL require explicit user confirmation separate from read access.
+The service SHALL store only built-in system samples in owner-only files, excluding process identities and `ext.` data. Roll up older data and evict oldest buckets within a positive `settings.history_mib`. Zero SHALL pause without erasure. Writes SHALL never delay sampling or USB. Erase and budget changes SHALL require separate user confirmations.
+
+#### Scenario: Unconfirmed edits
+- **WHEN** a file edit requests recording or a new budget
+- **THEN** require explicit confirmation even after restart. Missing or invalid consent stops writes without erasure.
 
 #### Scenario: Storage pressure
-- **WHEN** the budget shrinks or writes stall or fail
+- **WHEN** a positive budget shrinks or writes stall or fail
 - **THEN** bound storage or suspend writes and report gaps.
 
 #### Scenario: Erase
@@ -101,7 +116,7 @@ The service SHALL persist only built-in system samples in local owner-only files
 - **THEN** clear stored samples, rollups and queued batches. No restart or late flush restores them.
 
 ### Requirement: History ranges
-The local API SHALL serve the entire retained system range to verified same-user readers including out-of-tree clients, with live units, availability, nulls and gaps. Requests specify UTC [start, end), resolution and metric IDs. Without an owner return unavailable without starting collection.
+The local API SHALL serve the entire retained system range to verified same-user readers including out-of-tree clients under `ext.`, with live units, availability, nulls and gaps. Requests specify UTC [start, end), resolution and metric IDs. Without an owner return unavailable without starting collection.
 
 #### Scenario: Mixed tiers
 - **WHEN** requested detail has expired
@@ -112,14 +127,18 @@ The local API SHALL serve the entire retained system range to verified same-user
 - **THEN** return a typed refusal.
 
 ### Requirement: Compatible terminal defaults
-Only new CLI and TUI live windows SHALL default to 60 seconds, with an explicit override. Preserve all existing CLI, companion and Bar behavior.
+New CLI/TUI views SHALL default to 60 live seconds with an override and show typical ranges from recorded data when available. Preserve existing CLI, companion and Bar behavior.
+
+#### Scenario: Baselines
+- **WHEN** recorded coverage is insufficient
+- **THEN** mark the baseline unavailable and keep live values visible.
 
 #### Scenario: Concurrent views
 - **WHEN** opening a terminal during Bar rotation
 - **THEN** the 600-sample ring and 72-second and six-minute views remain intact.
 
 ### Requirement: Shared config file
-The TUI and the native client SHALL share `~/Library/Application Support/BusyMon/config.json`. The UTF-8 JSON object SHALL have integer `schema_version` 1, a `revision` integer that increments on each successful write, and a `settings` object. Invalid known values SHALL read as defaults and be rejected on write. Clients unable to access the file SHALL use the same operations through the authorized service or report unavailability without creating another file.
+Terminal and native clients SHALL share `~/Library/Application Support/BusyMon/config.json`. The UTF-8 JSON object SHALL have integer `schema_version` 1, a `revision` integer that increments on each successful write, and a `settings` object. Invalid known values SHALL read as defaults and be rejected on write. Clients unable to access the file SHALL use the same operations through the authorized service or report unavailability without creating another file.
 
 #### Scenario: Missing or partial file
 - **WHEN** the file is absent or omits a setting

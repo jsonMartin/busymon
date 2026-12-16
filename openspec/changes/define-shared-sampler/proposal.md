@@ -2,13 +2,13 @@
 
 ## Why
 
-Reading GPU statistics resets the measurement window. One sampler supplies the Bar, terminal and native clients. Shared settings prevent lost edits.
+GPU reads reset the window. Share one sampler and avoid lost settings edits.
 
 ## What Changes
 
 - One locked 1 Hz service owns native reads, including macmon 0.12.2.
-- A versioned local protocol provides live samples and bounded local system history.
-- The JSON CLI and ratatui TUI progress alongside native migration. Both interfaces share one config file.
+- Use a versioned local protocol for live readings and opt-in system history.
+- Build JSON CLI and ratatui TUI alongside native migration with shared settings.
 
 ## Capabilities
 
