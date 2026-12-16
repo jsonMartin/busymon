@@ -117,6 +117,11 @@
       "label": "CPU",
       "fields": {
         "show": {"type": "boolean", "label": "Show widget", "default": true},
+        "visibility": {"type": "enum", "label": "Hide when idle", "default": "always", "description": "In configured columns, show after 3 readings at or above the first value. Hide after 15 at or below the second.",
+          "options": [{"value": "always", "label": "Always show"}, {"value": "balanced", "label": "Balanced 15% / 5%"}, {"value": "sensitive", "label": "Sensitive 10% / 3%"}, {"value": "heavy", "label": "Heavy use 30% / 10%"}, {"value": "custom", "label": "Custom"}]
+        },
+        "show_at": {"type": "integer", "label": "Custom show at (%)", "default": 15, "min": 0, "max": 100},
+        "hide_at": {"type": "integer", "label": "Custom hide at (%)", "default": 5, "min": 0, "max": 100, "description": "Use a lower value than Show at. Invalid pairs keep the widget visible."},
         "mode": {"type": "enum", "label": "Color mode", "default": "usage",
           "options": [{"value": "usage", "label": "Usage gradient"}, {"value": "fixed", "label": "Fixed"}, {"value": "thresholds", "label": "Thresholds"}]
         },
@@ -133,6 +138,11 @@
       "label": "GPU",
       "fields": {
         "show": {"type": "boolean", "label": "Show widget", "default": true},
+        "visibility": {"type": "enum", "label": "Hide when idle", "default": "always", "description": "In configured columns, show after 3 readings at or above the first value. Hide after 15 at or below the second.",
+          "options": [{"value": "always", "label": "Always show"}, {"value": "balanced", "label": "Balanced 15% / 5%"}, {"value": "sensitive", "label": "Sensitive 10% / 3%"}, {"value": "heavy", "label": "Heavy use 30% / 10%"}, {"value": "custom", "label": "Custom"}]
+        },
+        "show_at": {"type": "integer", "label": "Custom show at (%)", "default": 15, "min": 0, "max": 100},
+        "hide_at": {"type": "integer", "label": "Custom hide at (%)", "default": 5, "min": 0, "max": 100, "description": "Use a lower value than Show at. Invalid pairs keep the widget visible."},
         "mode": {"type": "enum", "label": "Color mode", "default": "usage",
           "options": [{"value": "usage", "label": "Usage gradient"}, {"value": "fixed", "label": "Fixed"}, {"value": "thresholds", "label": "Thresholds"}]
         },
@@ -149,6 +159,11 @@
       "label": "RAM",
       "fields": {
         "show": {"type": "boolean", "label": "Show widget", "default": true},
+        "visibility": {"type": "enum", "label": "Hide when idle", "default": "always", "description": "On filled column pages, use Mac pressure or RAM used to show and hide RAM. This keeps your chosen reading.",
+          "options": [{"value": "always", "label": "Always show"}, {"value": "warning", "label": "Warning / Normal"}, {"value": "critical", "label": "Critical / Normal"}, {"value": "critical_warning", "label": "Critical / Warning"}, {"value": "used_80", "label": "Used 80% / 75%"}, {"value": "used_70", "label": "Used 70% / 65%"}, {"value": "used_90", "label": "Used 90% / 85%"}, {"value": "custom", "label": "Custom RAM used %"}]
+        },
+        "show_at": {"type": "integer", "label": "Custom show at (%)", "default": 80, "min": 0, "max": 100},
+        "hide_at": {"type": "integer", "label": "Custom hide at (%)", "default": 75, "min": 0, "max": 100, "description": "Use a lower value than Show at. Invalid pairs keep the widget visible."},
         "source": {"type": "enum", "label": "Reading", "default": "used", "description": "Memory used matches Activity Monitor's Memory Used. Memory pressure shows how hard the system is working to free memory and uses the Memory pressure widget's colors. Alternate switches readings every three seconds. On rotating pages, a rotation interval of 6 seconds or more shows both readings. RAM's Show widget still decides whether it appears.",
           "options": [{"value": "used", "label": "Memory used"}, {"value": "pressure", "label": "Memory pressure"}, {"value": "alternate", "label": "Alternate used and pressure"}]
         },
@@ -185,6 +200,14 @@
       "label": "SSD",
       "fields": {
         "show": {"type": "boolean", "label": "Show widget", "default": true},
+        "visibility": {"type": "enum", "label": "Hide when idle", "default": "always", "description": "In configured columns, show after 3 readings at or above the first value. Hide after 15 at or below the second. Presets use MB/s. Custom values use KB/s.",
+          "options": [{"value": "always", "label": "Always show"}, {"value": "balanced", "label": "Balanced 1 / 0.3"}, {"value": "sensitive", "label": "Sensitive 0.1 / 0.03"}, {"value": "heavy", "label": "Heavy use 10 / 3"}, {"value": "custom", "label": "Custom"}]
+        },
+        "show_at": {"type": "integer", "label": "Custom show at (KB/s)", "default": 1000, "min": 0, "max": 2147483647},
+        "hide_at": {"type": "integer", "label": "Custom hide at (KB/s)", "default": 300, "min": 0, "max": 2147483647, "description": "Use a lower value than Show at. Invalid pairs keep the widget visible."},
+        "direction": {"type": "enum", "label": "Activity direction", "default": "either",
+          "options": [{"value": "either", "label": "Either direction"}, {"value": "read", "label": "Read"}, {"value": "write", "label": "Write"}]
+        },
         "show_units": {"type": "boolean", "label": "Show units", "default": true, "description": "Off shows bare numbers in megabytes per second."},
         "mode": {"type": "enum", "label": "Color mode", "default": "fixed",
           "options": [{"value": "fixed", "label": "Fixed"}, {"value": "thresholds", "label": "Thresholds"}]
@@ -222,6 +245,14 @@
       "label": "Network",
       "fields": {
         "show": {"type": "boolean", "label": "Show widget", "default": true},
+        "visibility": {"type": "enum", "label": "Hide when idle", "default": "always", "description": "In configured columns, show after 3 readings at or above the first value. Hide after 15 at or below the second. Presets use MB/s. Custom values use KB/s.",
+          "options": [{"value": "always", "label": "Always show"}, {"value": "balanced", "label": "Balanced 0.1 / 0.03"}, {"value": "sensitive", "label": "Sensitive 0.01 / 0.003"}, {"value": "heavy", "label": "Heavy use 1 / 0.3"}, {"value": "custom", "label": "Custom"}]
+        },
+        "show_at": {"type": "integer", "label": "Custom show at (KB/s)", "default": 100, "min": 0, "max": 2147483647},
+        "hide_at": {"type": "integer", "label": "Custom hide at (KB/s)", "default": 30, "min": 0, "max": 2147483647, "description": "Use a lower value than Show at. Invalid pairs keep the widget visible."},
+        "direction": {"type": "enum", "label": "Activity direction", "default": "either",
+          "options": [{"value": "either", "label": "Either direction"}, {"value": "upload", "label": "Upload"}, {"value": "download", "label": "Download"}]
+        },
         "units": {"type": "enum", "label": "Units", "default": "bytes", "description": "Bytes per second match Activity Monitor. Bits per second match internet speeds. Thresholds stay in kB/s.",
           "options": [{"value": "bytes", "label": "Bytes (KB/s, MB/s)"}, {"value": "bits", "label": "Bits (Kb/s, Mb/s)"}]
         },
