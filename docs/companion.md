@@ -62,7 +62,7 @@ The full reference, with request parameters, response shapes and cursor rules, i
 
 The companion listens on `10.0.4.21:47210` after confirming that an active Mac interface has `10.0.4.21/24`, that the Bar reports `usb` transport, and that the interface MAC matches the firmware's `usb_mac`. It repeats the checks and closes the listener if they fail, then retries after five seconds.
 
-The listener serves `GET /v2/metrics` and `GET /v2/samples` to the TCP peer at `10.0.4.20`. It returns `403` for other peers, `404` for unknown paths, `405` for other methods on those routes, and `400` for malformed requests. It never reads request bodies.
+The listener serves `GET /v2/metrics` and `GET /v2/samples` to the TCP peer at `10.0.4.20`. It returns `403` for other peers, `404` for unknown paths, `405` for other methods on those routes, and `400` for malformed requests. The listener never parses request bodies. Before a `400` or `405` reply, it discards up to 64 KiB already queued on the socket without waiting for more.
 
 The listener binds to `10.0.4.21:47210` and answers `403` to any peer whose source address is not `10.0.4.20`. Access from a second device has not been tested. See [Known limits](#known-limits).
 

@@ -2,9 +2,12 @@ use std::collections::HashSet;
 use std::error::Error;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Shutdown, TcpListener, TcpStream};
+use std::os::fd::AsRawFd;
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
+
+use nix::sys::socket::{MsgFlags, recv};
 
 use crate::history::{History, Step, sample_time};
 use crate::metrics::valid_id;
@@ -18,6 +21,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_millis(500);
 const REJECT_TIMEOUT: Duration = Duration::from_millis(50);
 const MAX_HEAD_SIZE: usize = 4096;
 const BAD_REQUEST: &str = "400 Bad Request";
+const METHOD_NOT_ALLOWED: &str = "405 Method Not Allowed";
 
 #[derive(Debug, PartialEq)]
 enum Request<'a> {
@@ -93,6 +97,19 @@ fn serve_one(
     let request = read_head(stream, &mut head, REQUEST_TIMEOUT)
         .map_err(|_| BAD_REQUEST)
         .and_then(parse_head);
+    if matches!(request, Err(BAD_REQUEST | METHOD_NOT_ALLOWED)) {
+        // Unread bytes can reset the connection on close. Bound the work even if
+        // the peer keeps writing, and never wait for a declared body to arrive.
+        let mut discard = [0; 4096];
+        for _ in 0..16 {
+            if !matches!(
+                recv(stream.as_raw_fd(), &mut discard, MsgFlags::MSG_DONTWAIT),
+                Ok(1..)
+            ) {
+                break;
+            }
+        }
+    }
     confirm_local()?;
     let request = match request {
         Ok(request) => request,
@@ -175,7 +192,7 @@ fn parse_head(head: &[u8]) -> Result<Request<'_>, &'static str> {
         return Err("404 Not Found");
     }
     if request.method != Some("GET") {
-        return Err("405 Method Not Allowed");
+        return Err(METHOD_NOT_ALLOWED);
     }
 
     let mut content_length = request
@@ -233,7 +250,7 @@ fn parse_head(head: &[u8]) -> Result<Request<'_>, &'static str> {
 }
 
 fn respond(stream: &mut TcpStream, status: &str, body: &[u8]) -> io::Result<()> {
-    let allow = if status == "405 Method Not Allowed" {
+    let allow = if status == METHOD_NOT_ALLOWED {
         "Allow: GET\r\n"
     } else {
         ""
@@ -393,6 +410,34 @@ mod tests {
         let mut body = [0; 4];
         stream.read_exact(&mut body).unwrap();
         assert_eq!(&body, b"body");
+    }
+
+    #[test]
+    fn drains_queued_bytes_before_bad_request_and_method_replies() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let history = Mutex::new(History::new(100));
+        for (method, status) in [("GET", BAD_REQUEST), ("POST", "405 Method Not Allowed")] {
+            let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let (mut stream, _) = listener.accept().unwrap();
+            // Leave the write side open and advertise more than was sent.
+            let mut bytes =
+                request(method, "/v2/metrics", "Content-Length: 999999\r\n").into_bytes();
+            bytes.extend([b'x'; 8192]);
+            client.write_all(&bytes).unwrap();
+            serve_one(&mut stream, BAR.into(), &history, || Ok(())).unwrap();
+            stream.set_nonblocking(true).unwrap();
+            assert_eq!(
+                stream.peek(&mut [0]).unwrap_err().kind(),
+                io::ErrorKind::WouldBlock
+            );
+            drop(stream);
+
+            let mut reply = String::new();
+            client.read_to_string(&mut reply).unwrap();
+            assert!(reply.starts_with(&format!("HTTP/1.1 {status}\r\n")));
+            assert_eq!(reply.contains("Allow: GET\r\n"), method == "POST");
+            assert!(reply.ends_with("\r\n\r\n"));
+        }
     }
 
     #[test]
