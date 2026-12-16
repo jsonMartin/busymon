@@ -189,6 +189,16 @@ def scan(text, rules, where):
 
 
 def scan_added(args):
+    # Attributes can suppress text hunks. Only skip actual binary blobs.
+    stats = git("diff", "--numstat", "-z", "--no-renames", "--no-relative",
+                "--no-ext-diff", "--no-textconv", "--diff-filter=AMT", *args)
+    for row in stats.split(b"\0"):
+        if row.startswith(b"-\t-\t"):
+            path = safe_path(row[4:])
+            revision = "" if args == ["--cached"] else args[-1]
+            data = git("cat-file", "blob", f"{revision}:{path}")
+            if b"\0" not in data[:8000]:
+                raise CheckError(f"{path}: Git suppressed a text diff")
     problems = []
     for path, n, text in added_lines(args):
         problems += scan_line(text, TEXT_RULES, f"{path}:{n}")
@@ -297,7 +307,6 @@ def check_spec(path, text):
             d = re.fullmatch(r"(ADDED|MODIFIED|REMOVED|RENAMED) Requirements", title)
             section = d.group(1) if d else None
             delta = delta or bool(d)
-            reqs += section == "RENAMED"
         elif level == 3 and re.match(r"Requirement:\s*\S", title):
             if section is None:
                 problems.append(f"{path}:{n}: requirement outside a delta section")
@@ -305,6 +314,18 @@ def check_spec(path, text):
         elif level == 4 and re.match(r"Scenario:\s*\S", title):
             scenario = True
     close()
+    for level, title, body in sections(text):
+        if level != 2 or title != "RENAMED Requirements":
+            continue
+        entries = [line.strip() for line in body if line.strip()]
+        if not entries or len(entries) % 2 or any(
+            not re.fullmatch(r"-\s+" + ("FROM" if i % 2 == 0 else "TO") +
+                             r":\s*`?### Requirement:\s+[^`\s][^`]*`?", line)
+            for i, line in enumerate(entries)
+        ):
+            problems.append(f"{path}: expected complete FROM/TO pairs")
+        else:
+            reqs += len(entries) // 2
     if not delta:
         problems.append(f"{path}: no '## ADDED|MODIFIED|REMOVED|RENAMED Requirements' section")
     elif not reqs:
@@ -343,7 +364,7 @@ def check_change(name, files):
 
     if "tasks.md" not in texts:
         problems.append(f"{root}: missing tasks.md")
-    elif not CHECKBOX.search(texts["tasks.md"]):
+    elif not any(CHECKBOX.match(line) for _, line in md_lines(texts["tasks.md"])):
         problems.append(f"{root}/tasks.md: no '- [ ]' task items")
 
     specs = sorted(r for r in texts if re.fullmatch(r"specs/[^/]+/spec\.md", r))

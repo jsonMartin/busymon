@@ -100,6 +100,20 @@ class Base(unittest.TestCase):
 
 
 class TextRules(Base):
+    def test_attributes_cannot_hide_text(self):
+        self.repo.write({".gitattributes": "notes.md -diff\n", "notes.md": HOME + "work\n"})
+        self.repo.git("add", "-A")
+        staged = self.repo.check("staged")
+        head = self.repo.commit({})
+        for result in [staged, self.repo.check("range", self.base, head)]:
+            with self.subTest(result=result):
+                self.assertNotEqual(result[0], 0)
+                self.assertIn("notes.md", result[1])
+
+    def test_binary_asset_can_be_added_and_removed(self):
+        self.assertClean(self.range_of({"image.png": b"\x89PNG\r\n\x1a\n\x00\xff"}))
+        self.assertClean(self.range_of({"image.png": None}))
+
     def test_checker_files_are_checked(self):
         for filename in ("spec_check.py", "test_spec_check.py"):
             path = f"scripts/hygiene/{filename}"
@@ -179,6 +193,21 @@ class TextRules(Base):
 
 
 class OpenSpecRules(Base):
+    def test_rename_requires_pairs(self):
+        path = f"{CHANGE}/specs/thing/spec.md"
+        header = "## RENAMED Requirements\n"
+        old = "- FROM: `### Requirement: Old`\n"
+        new = "- TO: `### Requirement: New`\n"
+        for entries in ["", old, new, old + new + old]:
+            with self.subTest(entries=entries):
+                self.assertFails(self.range_of({**valid_change(), path: header + entries}), "FROM/TO")
+        self.assertClean(self.range_of({**valid_change(), path: header + old + new}))
+
+    def test_example_task_does_not_count(self):
+        files = valid_change()
+        files[f"{CHANGE}/tasks.md"] = "~~~md\n- [ ] Example\n~~~\n"
+        self.assertFails(self.range_of(files), "no '- [ ]' task items")
+
     def test_empty_design_cannot_raise_size_limit(self):
         self.assertFails(self.range_of(valid_change(**{"design.md": "  \n", "notes.md": "x" * 9000})), "empty design")
 
