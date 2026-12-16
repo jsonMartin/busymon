@@ -94,7 +94,7 @@ The CLI SHALL print status, catalogue, snapshots and windows as JSON and stream 
 - **THEN** it starts the selected transient owner when safe, or reports the conflict. The transient owner exits after the last client unless recording is enabled.
 
 ### Requirement: Recording choice
-The service SHALL gate new disk history on explicit opt-in via `settings.history_recording` (default off). First interactive CLI/TUI onboarding while undecided SHALL recommend recording without preselection and explain stored system metrics, local storage path and disk cap. Settings SHALL offer this choice anytime, recording status, disk use, span, cap and separate delete.
+Disk history SHALL require explicit opt-in via `settings.history_recording` (default off). If undecided, first interactive CLI/TUI use SHALL recommend recording without preselection, explain system metrics, path and cap, and state “Recorded history stays on this Mac.” Settings SHALL offer the choice anytime, status, disk use, span, cap and separate delete.
 
 #### Scenario: Decision
 - **WHEN** the key is absent
@@ -108,7 +108,7 @@ The service SHALL gate new disk history on explicit opt-in via `settings.history
 - **WHEN** enabled
 - **THEN** keep the owner recording new ticks after clients close, without installing a login job. On disable stop immediately, discard pending writes and keep prior history. Never backfill.
 
-#### Scenario: Logout
+#### Scenario: Login
 - **WHEN** login starts without an owner
 - **THEN** show recording as stopped until service restart. Offer automatic login start only by separate opt-in.
 
@@ -150,7 +150,7 @@ Only after opt-in, the local history API SHALL provide usual bands for live char
 - **THEN** suppress affected context, show gaps and preserve live readings.
 
 ### Requirement: Compatible terminal defaults
-New CLI/TUI views SHALL show recent readings and available context. The client default is 60 seconds, overridable without changing the protocol. Preserve existing CLI, companion and Bar behavior.
+Bundled CLI/TUI views SHALL default to the last hour of available history. Clients may override this without protocol changes. Preserve live and existing behavior.
 
 #### Scenario: Concurrent views
 - **WHEN** opening a terminal during Bar rotation

@@ -20,7 +20,7 @@
 
 ## 4. History
 
-- [ ] Test opt-in, skip, decline, logout, status, bands, midnight, busy flags, identity exclusion, disable mid-flush, zero cap, unconfirmed edits, budgets, stalls, crashes, erase races, denial and restart. Exclude processes and `ext.` data. Check bad IDs, tier gaps, clock changes and terminal defaults against unchanged Bar views.
+- [ ] Test opt-in, skip, decline, logout, status, bands, midnight, busy flags, identity exclusion, disable mid-flush, zero cap, unconfirmed edits, budgets, stalls, crashes, erase races, denial and restart. Exclude processes and `ext.` data. Check bad IDs, tier gaps, clock changes, local-only disclosure and one-hour defaults against unchanged Bar views.
 
 ## 5. Config
 
