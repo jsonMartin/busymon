@@ -5,6 +5,7 @@ How busy is your machine? Monitor it on your desk.
 BusyMon turns the BUSY Bar into a live performance monitor for your Mac. It shows CPU, per-core CPU, GPU, RAM, memory pressure, power, power split, SSD activity, temperatures, fans and network, refreshed once a second over USB. Try every page in the built-in DEMO with no computer at all. Live readings need an Apple Silicon Mac and the BusyMon companion.
 
 - **Nine pages, five layouts.** Full width, split, three columns, four columns or a 2 x 2 grid, with the widgets you choose.
+- **Hide when idle.** Let CPU and RAM expand while the GPU is idle. Choose when CPU, GPU, RAM, Network and SSD appear on column pages. All stay visible by default.
 - **Color that means something.** CPU and GPU readings stay green when the Mac is calm and shade to amber and red as it works harder. Set your own colors and levels for each widget.
 - **Dial and buttons.** Turn the dial to switch pages, press Start to turn rotation off or on, and turn the dial while ROTATE ON is showing to set the rotation interval from 2 to 60 seconds.
 - **Your units.** Network in bytes or bits per second, temperatures in Celsius or Fahrenheit.

@@ -1,0 +1,36 @@
+# CI applies this policy to every Rust workspace and standalone crate in the repository.
+# No target filter: dependencies for every platform are checked.
+[graph]
+all-features = true
+
+[licenses]
+version = 2
+confidence-threshold = 0.93
+include-dev = true
+# Dependencies must use permissive licenses. Any copyleft exception requires review.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unlicense",
+    "CC0-1.0",
+]
+# Unpublished crates are checked like any other, so each exception names one crate.
+# cargo-deny rejects a reason key here, so CI requires a "# Reason:" comment on the entry's line.
+exceptions = [
+    { crate = "busymon-companion", allow = ["GPL-3.0-only"] }, # Reason: the companion app itself is GPL-3.0-only.
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

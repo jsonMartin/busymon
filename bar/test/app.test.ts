@@ -1282,3 +1282,219 @@ test("storage errors leave BusyMon opening, turning pages, toggling rotation and
     expect(display.size).toBe(0);
   }, DEFAULT_PAGE_VALUES, undefined, broken);
 });
+
+const adaptivePage = { layout: "three", slot_1: "cpu", slot_2: "gpu", slot_3: "ram" };
+const adaptiveSettings = { gpu: { visibility: "balanced" }, page_1: adaptivePage };
+
+test("Hide when idle expands and restores the same page without losing the GPU feed", async () => {
+  let cursor = 1;
+  let gpu: number | null = 0;
+  const cols = ["cpu", "gpu", "mem.used"];
+  const reply = () => Response.json(snapshot(1, cursor, cols, [0.4, gpu, 500], [[cursor, 0.4, gpu, 500]]));
+  await withApp("idle-gpu", reply, async ({ advance, display, feedRequests, clears, send, storage, errors }) => {
+    const widths = () => Array.from(display.values(), tile => Number(tile.data.split("\n")[1].split(" ")[0]));
+    const next = async (value: number | null) => {
+      gpu = value;
+      cursor++;
+      await advance((cursor - 1) * 1000);
+    };
+    expect(widths()).toEqual([35, 35]);
+    for (const value of [0.15, 0.15, 0.14, 0.15, 0.15]) await next(value);
+    expect(widths()).toEqual([35, 35]);
+    await next(0.15);
+    expect(widths()).toEqual([22, 22, 22]);
+    for (let i = 0; i < 14; i++) await next(0.05);
+    await next(0.06);
+    expect(widths()).toEqual([22, 22, 22]);
+    for (let i = 0; i < 15; i++) await next(0.05);
+    expect(widths()).toEqual([35, 35]);
+    expect(clears.at(-1)).toEqual(["tile-2"]);
+    expect(feedRequests.filter(u => u.pathname === "/v2/samples").every(u => u.searchParams.get("m")?.split(",").includes("gpu"))).toBe(true);
+    await send({ key: "encoder", action: "clockwise" });
+    for (let i = 0; i < 3; i++) await next(0.8);
+    await send({ key: "encoder", action: "counterclockwise" });
+    expect(widths()).toEqual([22, 22, 22]);
+    for (let i = 0; i < 4; i++) await next(null);
+    expect(widths()).toEqual([22, 22, 22]);
+    await next(null);
+    expect(widths()).toEqual([35, 35]);
+    expect(errors).toEqual([]);
+    await send({ key: "back", action: "short" });
+    expect(storage.getItem("page")).toBe("1 cpu,gpu,ram");
+  }, adaptiveSettings, epoch => catalogue(epoch, cols, 1000));
+});
+
+test("Hide when idle skips the interim dashed frame when settings finish before a layout-changing poll", async () => {
+  const cols = ["cpu", "gpu", "mem.used"];
+  const row = (n: number) => [n + 1, 0.42, n >= 8 && n < 16 ? 0.8 : 0, 630];
+  const reply = (n: number, bridged = false) => Response.json(snapshot(1, n + 1, cols, row(n).slice(1),
+    bridged ? [row(n - 1), row(n)] : [row(n)],
+    n % 10 === 8 ? 1000 : 0));
+  await withApp("idle-refresh", () => reply(0), async ({ advance, setTime, respondWith, display, draws }) => {
+    for (let n = 1; n <= 30; n++) {
+      if (n === 9 || n === 29) {
+        respondWith(refused);
+      } else if (n === 10 || n === 30) {
+        const pending = Promise.withResolvers<Response>();
+        respondWith(() => pending.promise);
+        const before = draws.length;
+        await advance(n * 1000);
+        setTime(n * 1000 + 50);
+        pending.resolve(reply(n, true));
+        await Bun.sleep(0);
+        expect(display.size).toBe(n === 10 ? 3 : 2);
+        const frames = draws.slice(before);
+        expect(frames.flat().filter(tile => tile.data.split("\n").slice(-16)[2].includes("-----"))).toHaveLength(0);
+        expect(frames).toHaveLength(1);
+        continue;
+      } else respondWith(() => reply(n));
+      await advance(n * 1000);
+    }
+  }, adaptiveSettings, epoch => catalogue(epoch, cols, 1000));
+});
+
+test("Hide when idle does not restart the rotation dwell when the layout expands", async () => {
+  let cursor = 1;
+  await withApp("auto-dwell", () => Response.json(snapshot(1, cursor, ["gpu"], [0.9], [])),
+    async ({ advance, display }) => {
+      expect(display.size).toBe(2);
+      for (cursor = 2; cursor <= 5; cursor++) await advance((cursor - 1) * 1000);
+      expect(display.size).toBe(3);
+      await advance(5000);
+      expect(display.size).toBe(1);
+    }, { ...adaptiveSettings, page_2: { layout: "full", slot_1: "gpu" } },
+    epoch => catalogue(epoch, ["gpu"]), { rotate: "on" });
+});
+
+function gpuVisibility() {
+  const cache = windowFor(["gpu"]);
+  const page = normalizeSettings(adaptiveSettings).pages[0];
+  cache.configurePages([page]);
+  const active = (time: number) => cache.visiblePage(page, time).slots.includes("gpu");
+  const offer = (last: number, time: number, value: number, rows: (number | null)[][] = [], age = 0) => {
+    cache.accept(project(snapshot(1, last, ["gpu"], [value], rows, age), new URL(cache.url())), time);
+    return active(time);
+  };
+  return { cache, active, offer };
+}
+
+test("Hide when idle counts fresh consecutive cursors only and resets on restart", () => {
+  const { cache, active, offer } = gpuVisibility();
+  const sample = (last: number, time: number, age = 0) => offer(last, time, 0.2, [], age);
+  expect(sample(1, 0)).toBe(false);
+  expect(sample(1, 500)).toBe(false);
+  expect(sample(2, 1000)).toBe(false);
+  expect(sample(4, 3000)).toBe(false);
+  expect(sample(5, 4000, LATE_MS)).toBe(false);
+  expect(sample(6, 5000)).toBe(false);
+  expect(sample(7, 6000)).toBe(false);
+  expect(sample(8, 7000)).toBe(true);
+  expect(active(11999)).toBe(true);
+  expect(active(12000)).toBe(false);
+  expect(sample(13, 12000)).toBe(false);
+  expect(sample(14, 13000)).toBe(false);
+  expect(sample(15, 14000)).toBe(true);
+  cache.acceptCatalogue(catalogue(2, ["gpu"]));
+  expect(active(14000)).toBe(false);
+});
+
+test("Hide when idle ignores startup history and cannot bridge two skipped cursors", () => {
+  const { offer } = gpuVisibility();
+  expect(offer(8, 0, 0.2, [[6, 0.2], [7, 0.2], [8, 0.2]])).toBe(false);
+  expect(offer(9, 1000, 0.2)).toBe(false);
+  expect(offer(12, 4000, 0.2, [[10, 0.2], [11, 0.2]])).toBe(false);
+  expect(offer(13, 5000, 0.2)).toBe(false);
+  expect(offer(14, 6000, 0.2)).toBe(true);
+  expect(offer(15, 7000, 0)).toBe(true);
+  expect(offer(17, 12000, 0.2, [[16, 0.2]], LATE_MS - 1)).toBe(false);
+  expect(offer(18, 13000, 0.2)).toBe(true);
+});
+
+test("Hide when idle only adapts eligible configured pages and preserves RAM choices", () => {
+  const page = (values: object) => rotationPages(normalizeSettings(values))[0];
+  for (const widget of ["cpu", "gpu", "net", "disk", "ram"] as const) {
+    expect(schema.fields[widget].fields.visibility.default).toBe("always");
+  }
+  expect(schema.fields.net.fields.direction.default).toBe("either");
+  expect(schema.fields.disk.fields.direction.default).toBe("either");
+  expect(page({}).idle).toBeUndefined();
+  expect(page({ gpu: { visibility: "invalid" } }).idle).toBeUndefined();
+  expect(page({ ...adaptiveSettings, gpu: { ...adaptiveSettings.gpu, show: false } }).idle).toBeUndefined();
+  for (const mode of ["pairs", "single"]) {
+    expect(page({ ...adaptiveSettings, rotation: { mode } }).idle).toBeUndefined();
+  }
+  expect(page({ ...adaptiveSettings, page_1: { ...adaptivePage, slot_2: "ram", slot_3: "gpu" } }).idle?.[2]?.widget).toBe("gpu");
+  expect(page({ ...adaptiveSettings, page_1: { ...adaptivePage, slot_3: "pressure" } }).idle?.[1]?.widget).toBe("gpu");
+  for (const slot_3 of ["ram", RAM_PRESSURE_HISTORY]) {
+    const settings = { ...adaptiveSettings, page_1: { ...adaptivePage, slot_3 } };
+    expect(page(settings).slots).toEqual(["cpu", "gpu", slot_3]);
+    const pressure = page({ ...settings, ram: { source: "pressure" } });
+    expect(pressure.idle?.[1]?.widget).toBe("gpu");
+    expect(pressure.slots).toEqual(["cpu", "gpu", "pressure"]);
+  }
+});
+
+test("Hide when idle keeps DEMO in three columns and starts live readings in split", async () => {
+  await withApp("auto-demo", refused, async ({ advance, display, respondWith }) => {
+    await advance(3000);
+    expect(hasDemo(display.values())).toBe(true);
+    expect(display.size).toBe(4);
+    respondWith(() => Response.json(snapshot(1, 1, ["gpu"], [0.9], [])));
+    await advance(4000);
+    expect(hasDemo(display.values())).toBe(false);
+    expect(display.size).toBe(2);
+  }, adaptiveSettings, epoch => catalogue(epoch, ["gpu"]));
+});
+
+test("Hide when idle counts a skipped cursor only when its GPU reading is present", () => {
+  const { offer } = gpuVisibility();
+  const push = (last: number, value: number, rows: (number | null)[][] = []) => offer(last, last * 1000, value, rows);
+  expect(push(1, 0.2)).toBe(false);
+  expect(push(3, 0.2, [[2, null]])).toBe(false);
+  expect(push(5, 0.2, [[4, 0.01]])).toBe(false);
+  expect(push(5, 0.2)).toBe(false);
+  expect(push(7, 0.2, [[6, 0.2]])).toBe(true);
+  expect(push(8, 0.01)).toBe(true);
+  for (let i = 10; i <= 22; i += 2) {
+    expect(push(i - 2, 0.01)).toBe(true);
+    expect(push(i, 0.01, [[i - 1, 0.01]])).toBe(i < 22);
+  }
+});
+
+const fourGpu = { layout: "four", slot_1: "cpu", slot_2: RAM_PRESSURE_HISTORY, slot_3: "gpu", slot_4: "net" };
+
+test("Hide when idle adapts four columns with GPU in any position, never grids or incomplete pages", () => {
+  const rules = (page_1: object) => normalizeSettings({ ...adaptiveSettings, page_1 }).pages[0].idle;
+  for (const slot of [1, 2, 3, 4]) {
+    expect(rules({ ...fourGpu, slot_3: "disk", ["slot_" + slot]: "gpu" })?.[slot - 1]?.widget).toBe("gpu");
+  }
+  expect(rules({ ...fourGpu, layout: "grid" })).toBeUndefined();
+  expect(rules({ ...fourGpu, slot_2: "gpu" })?.map(rule => rule?.widget)).toEqual([undefined, "gpu", "gpu", undefined]);
+  expect(rules({ ...fourGpu, slot_4: "none" })).toBeUndefined();
+  expect(normalizeSettings({ ...adaptiveSettings, page_1: fourGpu, net: { show: false } }).pages[0].idle).toBeUndefined();
+});
+
+test("Hide when idle widens four columns to three in order and restores GPU to its own slot", async () => {
+  let cursor = 1;
+  const cols = ["cpu", "gpu", "mem.used", MEMORY_PRESSURE_LEVEL, "net.tx", "net.rx"];
+  const cache = windowFor(cols, 1, 1000);
+  const values = { ...adaptiveSettings, page_1: fourGpu };
+  const reply = () => {
+    const data = [0.28, cursor <= 3 ? 0.8 : 0, 610, 2, 5400, 1200];
+    const body = snapshot(1, cursor, cols, data, [[cursor, ...data]]);
+    if (cache.sampleTime !== cursor * 1000) cache.accept(body, cursor * 1000);
+    return Response.json(body);
+  };
+  await withApp("auto-four", reply, async ({ advance, display, clears, errors }) => {
+    const frame = (page: Page) => renderTiles(cache.frame(cursor * 1000), page, normalizeSettings(values).widgets);
+    const quiet: Page = { layout: "three", slots: ["cpu", RAM_PRESSURE_HISTORY, "net"] };
+    expect([...display.values()]).toEqual(frame(quiet));
+    for (cursor = 2; cursor <= 18; cursor++) {
+      await advance((cursor - 1) * 1000);
+      if (cursor === 3) expect([...display.values()]).toEqual(frame(normalizeSettings(values).pages[0]));
+      if (cursor === 18) expect([...display.values()]).toEqual(frame(quiet));
+    }
+    expect(clears.at(-1)).toEqual(["tile-3"]);
+    expect(errors).toEqual([]);
+  }, values, epoch => catalogue(epoch, cols, 1000));
+});

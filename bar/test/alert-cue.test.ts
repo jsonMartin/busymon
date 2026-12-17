@@ -27,7 +27,7 @@ test("firmware settings keep upgrade-safe defaults and expose both metrics and o
   expect(schema.fields.alerts.description).toContain("Restart BusyMon");
 });
 
-function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" = "full") {
+function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" | "three" = "full") {
   const firmware = globalThis as typeof globalThis & {
     __BUSY_ADDR__?: string;
     listen: typeof listen;
@@ -89,7 +89,9 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
     }
     if (url.pathname === "/api/version") return Response.json({ api_semver: "27.16.0" });
     if (url.pathname === "/api/apps/settings") return Response.json({ version: 1, values: {
-      page_1: { layout, slot_1: "gpu", slot_2: layout === "split" ? "ram" : "none" }, page_2: empty, page_3: empty,
+      gpu: { visibility: layout === "three" ? "balanced" : "always" },
+      page_1: layout === "three" ? { layout, slot_1: "cpu", slot_2: "gpu", slot_3: "ram" }
+        : { layout, slot_1: "gpu", slot_2: layout === "split" ? "ram" : "none" }, page_2: empty, page_3: empty,
       page_4: empty, page_5: empty, ...EMPTY_ADDED_PAGES, alerts: options,
     } });
     if (url.pathname === "/api/display/draw" && request.method === "POST") {
@@ -744,6 +746,54 @@ test("a visible blink keeps cooldown if its display request times out", async ()
   }
 });
 
+test("a cue request still times out when the firmware's AbortController cannot abort", async () => {
+  const app = alertApp({ output: "chime", cooldown: 60 });
+  const ack = Promise.withResolvers<void>();
+  const original = globalThis.AbortController;
+  // Firmware 1.5.1 defines AbortController with neither signal nor abort().
+  globalThis.AbortController = class {} as typeof AbortController;
+  try {
+    await import("../src/main?stub-abort-controller");
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    app.holdDrawAck(ack.promise);
+    await app.advance(2_000, 3, 0.95);
+    expect(app.outputs).toEqual(["pulse"]);
+    await Bun.sleep(3_050);
+    expect(app.errors).toHaveLength(1);
+    await app.advance(5_100, 4, 0.8);
+    await app.advance(6_100, 5, 0.95);
+    await app.advance(7_100, 6, 0.95);
+    expect(app.pulses).toHaveLength(1);
+    expect(app.audio).toEqual([]);
+  } finally {
+    globalThis.AbortController = original;
+    ack.resolve();
+    await app.dispose();
+  }
+});
+
+test("an ordinary widget draw times out without the SDK calling abort on firmware", async () => {
+  const app = alertApp();
+  const ack = Promise.withResolvers<void>();
+  const original = globalThis.AbortController;
+  globalThis.AbortController = class {} as typeof AbortController;
+  try {
+    app.holdDrawAck(ack.promise);
+    await import("../src/main?widget-draw-timeout");
+    await Bun.sleep(3_100);
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: POST display/draw timed out"]);
+    ack.reject(new Error("Late widget failure"));
+    await app.advance(4_000, 2, 0.8);
+    expect(app.outputs).toContain("clear");
+    expect(app.errors).toHaveLength(1);
+  } finally {
+    globalThis.AbortController = original;
+    ack.resolve();
+    await app.dispose();
+  }
+});
+
 test("a fresh clear silences a pending memory chime and lets the visible blink finish", async () => {
   const app = alertApp({ metric: "mem.pressure.level", output: "chime" });
   const ack = Promise.withResolvers<void>();
@@ -948,6 +998,61 @@ test("a later alert plays its chime while the previous play promise is still pen
   }
 });
 
+test("a late audio rejection never reaches the error handler after the request times out", async () => {
+  const app = alertApp({ output: "chime" });
+  const playing = Promise.withResolvers<Response>();
+  try {
+    await import("../src/main?late-audio-rejection");
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    app.holdPlay(playing.promise);
+    await app.advance(2_000, 3, 0.95);
+    expect(app.outputs).toEqual(["pulse", "play"]);
+    await Bun.sleep(3_050);
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: POST audio/play timed out"]);
+    const late = Response.json({ error: "Missing chime" }, { status: 404 });
+    playing.resolve(late);
+    await Bun.sleep(0);
+    expect(late.bodyUsed).toBe(false);
+  } finally {
+    playing.resolve(Response.json({ result: "OK" }));
+    await app.dispose();
+  }
+});
+
+test.each([false, true])("a cue acknowledged after its deadline replays neither the cue nor a chime (cancelled %p)", async (cancelled) => {
+  const app = alertApp({ output: "chime", cooldown: 60 });
+  const ack = Promise.withResolvers<void>();
+  try {
+    await import(`../src/main?late-cue-ack-${cancelled}`);
+    await Bun.sleep(0);
+    await app.advance(1_000, 2, 0.95);
+    app.holdDrawAck(ack.promise);
+    await app.advance(2_000, 3, 0.95);
+    expect(app.outputs).toEqual(["pulse"]);
+    await Bun.sleep(3_050);
+    if (cancelled) {
+      // A settings read after the deadline changes the rule, which cancels the cue.
+      app.setOptions({ threshold: 85 });
+      await app.advance(10_000, 4, 0.95);
+      await Bun.sleep(10);
+    }
+    ack.resolve();
+    await Bun.sleep(10);
+    await app.advance(11_000, 5, 0.95);
+    await Bun.sleep(10);
+    // The page returns on the next poll instead of a second cue hold, and the chime window stays closed.
+    expect(app.display.has(TILE_IDS[0])).toBe(true);
+    expect(app.display.get(TILE_IDS[0])?.timeout).toBeUndefined();
+    expect(app.pulses).toHaveLength(1);
+    expect(app.outputs).not.toContain("play");
+    expect(app.errors).toEqual(["io.github.jsonmartin.busymon: POST display/draw timed out"]);
+  } finally {
+    ack.resolve();
+    await app.dispose();
+  }
+});
+
 test("a chime already rejected before short Back leaves other audio alone", async () => {
   const app = alertApp({ output: "chime" });
   const playing = Promise.withResolvers<Response>();
@@ -1112,6 +1217,26 @@ test.each(["old", "late"])("a startup clear that is %s cannot arm alerts before 
     expect(app.outputs).toEqual([...cleanup, "pulse", "play"]);
   } finally {
     first.resolve();
+    await app.dispose();
+  }
+});
+
+test("Hide when idle restores an expanded page after activity during an alert", async () => {
+  const app = alertApp({}, "three");
+  try {
+    await import("../src/main?idle-gpu-alert");
+    await Bun.sleep(0);
+    expect(app.display.size).toBe(2);
+    await app.advance(1000, 2, 0.95);
+    await app.advance(2000, 3, 0.95);
+    expect(app.display.get(TILE_IDS[0])).toEqual(expectedPulse);
+    await app.advance(3000, 4, 0.95);
+    expect(app.display.get(TILE_IDS[0])).toEqual(expectedPulse);
+    await Bun.sleep(2050);
+    expect(app.display.size).toBe(3);
+    expect(app.display.get(TILE_IDS[0])?.timeout).toBeUndefined();
+    expect(app.pulses).toHaveLength(1);
+  } finally {
     await app.dispose();
   }
 });

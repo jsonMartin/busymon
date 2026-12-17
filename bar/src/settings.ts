@@ -10,7 +10,18 @@ export type Widget = typeof WIDGETS[number];
 export type PairedWidget = "disk" | "temp" | "net";
 export type Layout = keyof typeof LAYOUT_SLOTS;
 type Slot = Widget | typeof RAM_PRESSURE_HISTORY;
-export type Page = { layout: Layout; slots: readonly (Slot | null)[] };
+export type IdleRule = {
+  widget: "cpu" | "gpu" | "ram" | "net" | "disk";
+  thresholds: readonly [show: number, hide: number];
+  direction?: 0 | 1;
+  pressure?: boolean;
+};
+export type Page = {
+  layout: Layout;
+  slots: readonly (Slot | null)[];
+  idle?: readonly (IdleRule | undefined)[];
+  invalidCustom?: readonly Widget[];
+};
 
 export type ConfiguredPage = Page & { number: number; inRotation: boolean };
 type ColorMode = "fixed" | "thresholds" | "usage" | "system" | "per_part";
@@ -91,6 +102,43 @@ function option<T>(value: unknown, choices: readonly T[], fallback: T): T {
   return choices.find((choice) => choice === value) ?? fallback;
 }
 
+// Compare the feed's native ratios, bytes per second and Mac pressure levels before rounding.
+const USAGE_PRESETS = { sensitive: [0.1, 0.03], balanced: [0.15, 0.05], heavy: [0.3, 0.1] } as const;
+const RATE_PRESETS = {
+  net: { sensitive: [10_000, 3_000], balanced: [100_000, 30_000], heavy: [1_000_000, 300_000] },
+  disk: { sensitive: [100_000, 30_000], balanced: [1_000_000, 300_000], heavy: [10_000_000, 3_000_000] },
+} as const;
+const RAM_PRESETS = {
+  warning: [2, 1], critical: [4, 1], critical_warning: [4, 2], used_70: [0.7, 0.65], used_80: [0.8, 0.75], used_90: [0.9, 0.85],
+} as const;
+
+function idleRule(widget: Widget, custom: Record<string, unknown>): IdleRule | undefined {
+  const preset = custom.visibility;
+  let thresholds: IdleRule["thresholds"];
+  if (preset === "custom") {
+    const show = custom.show_at;
+    const hide = custom.hide_at;
+    const rate = widget === "net" || widget === "disk";
+    if (typeof show !== "number" || typeof hide !== "number" || !Number.isInteger(show) || !Number.isInteger(hide) ||
+      hide < 0 || hide >= show || show > (rate ? 2147483647 : 100)) return;
+    thresholds = rate ? [show * 1000, hide * 1000] : [show / 100, hide / 100];
+  } else if (widget === "ram") {
+    const pressure = preset === "warning" || preset === "critical" || preset === "critical_warning";
+    if (!pressure && preset !== "used_70" && preset !== "used_80" && preset !== "used_90") return;
+    return { widget, thresholds: RAM_PRESETS[preset], pressure };
+  } else {
+    if (preset !== "sensitive" && preset !== "balanced" && preset !== "heavy") return;
+    thresholds = widget === "net" || widget === "disk" ? RATE_PRESETS[widget][preset] : USAGE_PRESETS[preset];
+  }
+  if (widget === "cpu" || widget === "gpu" || widget === "ram") return { widget, thresholds };
+  if (widget === "net" || widget === "disk") {
+    const first = widget === "net" ? "upload" : "read";
+    const second = widget === "net" ? "download" : "write";
+    const direction = custom.direction === first ? 0 : custom.direction === second ? 1 : undefined;
+    return { widget, thresholds, direction };
+  }
+}
+
 function color(value: unknown, fallback: string): string {
   if (typeof value !== "string" || !/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value)) return fallback;
   return value.toUpperCase();
@@ -127,8 +175,11 @@ function alertSettings(values: unknown): AlertSettings {
 export function normalizeSettings(values: unknown = {}): Settings {
   const root = record(values);
   const widgets = { ...WIDGET_DEFAULTS };
+  const rules = new Map<Widget, IdleRule>();
   for (const widget of WIDGETS) {
     const custom = record(root[widget]);
+    const rule = idleRule(widget, custom);
+    if (rule) rules.set(widget, rule);
     const defaults = WIDGET_DEFAULTS[widget];
     const t1 = Number.isInteger(custom.t1) ? custom.t1 as number : defaults.t1;
     const t2 = Number.isInteger(custom.t2) ? custom.t2 as number : defaults.t2;
@@ -159,17 +210,26 @@ export function normalizeSettings(values: unknown = {}): Settings {
     const number = index + 1;
     const custom = record(root["page_" + number]);
     const chosen = option(custom.layout, LAYOUTS, defaults.layout);
+    const idle: (IdleRule | undefined)[] = [];
+    const invalidCustom: Widget[] = [];
     const slots = Array.from({ length: LAYOUT_SLOTS[chosen] }, (_, slot) => {
       const selected = option(custom["slot_" + (slot + 1)], WIDGET_OPTIONS, defaults.slots[slot] ?? "none");
       if (selected === "none") return null;
       const widget = selected === RAM_PRESSURE_HISTORY ? "ram" : selected;
       if (!widgets[widget].show) return null;
+      idle[slot] = rules.get(widget);
+      if (!idle[slot] && record(root[widget]).visibility === "custom") invalidCustom.push(widget);
       // A RAM slot set to memory pressure is the memory pressure widget, with its label and colors.
       return widget === "ram" && widgets.ram.source === "pressure" ? "pressure" : selected;
     });
     if (slots.every((widget) => widget === null)) continue;
     const layout = chosen === "grid" && slots.some(usesMultipleSeries) ? "four" : chosen;
-    pages.push({ number, layout, slots, inRotation: custom.in_rotation !== false });
+    const page: ConfiguredPage = { number, layout, slots, inRotation: custom.in_rotation !== false };
+    if (chosen !== "grid" && chosen !== "full" && !slots.includes(null)) {
+      if (idle.some(Boolean)) page.idle = idle;
+      if (invalidCustom.length) page.invalidCustom = invalidCustom;
+    }
+    pages.push(page);
   }
 
   const rotation = record(root.rotation);

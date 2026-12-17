@@ -2,6 +2,7 @@ name: Hygiene
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
     branches: [develop, main]
   push:
     branches: [develop]
@@ -51,3 +52,16 @@ jobs:
       - run: bun run typecheck
       - run: bun test
       - run: bun run build
+
+  spec:
+    name: Spec and message hygiene
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test the checker
+        run: python3 -I -m unittest discover -s scripts/hygiene -p 'test_*.py'
+      - name: Check commits, added text, PR title and body, and OpenSpec changes
+        run: python3 -I scripts/hygiene/spec_check.py ci

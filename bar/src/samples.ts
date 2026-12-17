@@ -1,5 +1,6 @@
 import { RAM_PRESSURE_HISTORY, WIDGETS } from "./settings";
-import type { Page, RamSource, Widget } from "./settings";
+import { PRESSURE_LEVELS } from "./colors";
+import type { IdleRule, Page, RamSource, Widget } from "./settings";
 
 export const POLL_MS = 1000;
 export const LATE_MS = 1500;
@@ -45,7 +46,10 @@ export function pageMetricIds(
   alertMetric?: string,
 ): string[] {
   const slots = new Set(pages.flatMap((page) => page.slots));
-  if (slots.has(RAM_PRESSURE_HISTORY)) slots.add("ram");
+  // A RAM slot rendered as pressure can still use percent used for visibility.
+  if (slots.has(RAM_PRESSURE_HISTORY) || pages.some(page => page.idle?.some(rule => rule?.widget === "ram" && !rule.pressure))) {
+    slots.add("ram");
+  }
   const pressureHistory = pages.some((page) => page.layout !== "grid" && page.slots.includes(RAM_PRESSURE_HISTORY));
   if (pressureHistory || ramSource === "alternate" && slots.has("ram")) slots.add("pressure");
   const ids = alertMetric === undefined ? [] : [alertMetric];
@@ -91,7 +95,9 @@ export type Frame = {
   powerScaleWatts: number;
 };
 
-export function widgetSource(frame: Frame, widget: keyof typeof WIDGET_METRICS): Candidate | undefined {
+export function widgetSource(
+  frame: Pick<Frame, "latest" | "columns" | "recent">, widget: keyof typeof WIDGET_METRICS,
+): Candidate | undefined {
   const candidates = WIDGET_METRICS[widget];
   if (candidates.length === 1) return candidates[0];
   return candidates.find(({ ids }) => ids.some((id) => {
@@ -154,10 +160,18 @@ function reading(columns: unknown, offset: 0 | 1, descriptors: (Metric | undefin
   return columns;
 }
 
+type Activity = { rule: IdleRule; visible: boolean; streak: number; at?: number };
+
+function expired(state: Activity, now: number): boolean {
+  return state.at !== undefined && now - state.at >= 5_000;
+}
+
 export class SampleWindow {
   private requested: string[] = [];
   private catalogue: Catalogue | undefined;
   private last = 0;
+  private activity = new Map<Widget, Activity>();
+  private invalidCustom = new Set<Widget>();
   private sampledAt: number | undefined;
   // Outlives projection resets so a delayed copy of an already-seen sample cannot look newer.
   private seen: { epoch: number; last: number; at: number } | undefined;
@@ -186,14 +200,38 @@ export class SampleWindow {
     // One registered metric keeps feed freshness measurable even with no widget readings.
     const fallback = metrics.keys().next().value;
     this.configure(fallback === undefined || ids.some((id) => metrics.has(id)) ? ids : [fallback]);
+    const next = new Map<Widget, Activity>();
+    for (const page of pages) {
+      if (!page.idle) continue;
+      for (const rule of page.idle) {
+        if (!rule || next.has(rule.widget)) continue;
+        const prior = this.activity.get(rule.widget);
+        // Custom thresholds are re-created on each settings read. Compare values to preserve streaks.
+        next.set(rule.widget, prior && prior.rule.direction === rule.direction && prior.rule.pressure === rule.pressure &&
+          prior.rule.thresholds[0] === rule.thresholds[0] && prior.rule.thresholds[1] === rule.thresholds[1]
+          ? prior : { rule, visible: prior?.visible ?? this.invalidCustom.has(rule.widget), at: prior?.at, streak: 0 });
+      }
+    }
+    // An invalid pair forces the tile on. Keep it on when the second field is corrected.
+    this.invalidCustom = new Set(pages.flatMap(page => page.invalidCustom ?? []));
+    this.activity = next;
   }
 
   get metrics(): ReadonlyMap<string, Metric> {
     return this.catalogue?.metrics ?? EMPTY_METRICS;
   }
 
-  private reset(): void {
+  private reset(newSession = false): void {
     this.last = 0;
+    if (newSession) this.invalidCustom.clear();
+    // Changing the requested columns breaks continuity but does not establish idle activity.
+    for (const state of this.activity.values()) {
+      state.streak = 0;
+      if (newSession) {
+        state.visible = false;
+        state.at = undefined;
+      }
+    }
     this.sampledAt = undefined;
     this.current = undefined;
     this.cols = undefined;
@@ -228,7 +266,7 @@ export class SampleWindow {
         fanNumber: typeof hardware === "string" ? /^fan(\d+)$/.exec(hardware)?.[1] : undefined,
       });
     }
-    if (this.catalogue?.epoch !== epoch) this.reset();
+    if (this.catalogue?.epoch !== epoch) this.reset(true);
     if (this.powerScale?.epoch !== epoch) this.powerScale = undefined;
     this.catalogue = { epoch, metrics };
   }
@@ -241,7 +279,7 @@ export class SampleWindow {
     if (cursor(data.epoch) !== this.catalogue.epoch) {
       if (arrivedAt !== undefined) {
         this.catalogue = undefined;
-        this.reset();
+        this.reset(true);
       } else if (onAlertSample) {
         // Refresh the alert projection on the next poll without erasing the last timely widget frame.
         this.catalogue.needsRefresh = true;
@@ -296,6 +334,7 @@ export class SampleWindow {
     for (const row of acceptedRows) this.rows[row[0] % HISTORY_SIZE] = row;
     this.columns = columns;
     this.cols = cols;
+    const prior = this.last;
     this.last = last;
     this.current = current;
     if (!this.powerScale && age !== null && systemPower >= 0) {
@@ -310,11 +349,100 @@ export class SampleWindow {
     const seen = this.seen?.epoch === this.catalogue.epoch && this.seen.last === last ? this.seen.at : undefined;
     this.sampledAt = estimate === undefined || seen === undefined ? estimate : Math.min(seen, estimate);
     if (this.sampledAt !== undefined) this.seen = { epoch: this.catalogue.epoch, last, at: this.sampledAt };
+    // A restarted companion can report cursor zero until its first measurement.
+    if (this.step === 1 && this.activity.size) {
+      for (const state of this.activity.values()) state.at ??= arrivedAt;
+      if (last === prior) return this.sampledAt !== undefined;
+      const at = this.sampledAt;
+      const fresh = at !== undefined && arrivedAt - at < LATE_MS;
+      const skipped = fresh && prior > 0 && last === prior + 2 ? acceptedRows.find(row => row[0] === last - 1) : undefined;
+      for (const state of this.activity.values()) {
+        if (expired(state, arrivedAt)) {
+          state.visible = state.rule.widget === "ram";
+          state.streak = 0;
+        } else if (!fresh || (last !== prior + 1 && !skipped)) state.streak = 0;
+      }
+      if (fresh) {
+        if (skipped) this.trackActivity(skipped.slice(1), last - 1, at - POLL_MS);
+        this.trackActivity(current, last, at);
+      }
+    }
     return this.sampledAt !== undefined;
+  }
+
+  visiblePage(page: Page, now: number): Page {
+    const { idle } = page;
+    if (!idle) return page;
+    const slots = page.slots.filter((_, i) => {
+      const rule = idle[i];
+      const state = rule && this.activity.get(rule.widget);
+      return !state || (expired(state, now) ? state.rule.widget === "ram" : state.visible);
+    });
+    if (slots.length === page.slots.length) return page;
+    if (!slots.length) slots.push(page.slots[0]);
+    return { layout: slots.length === 1 ? "full" : slots.length === 2 ? "split" : "three", slots };
+  }
+
+  private trackActivity(latest: Reading, last: number, at: number): void {
+    const read = (id: string) => {
+      const column = this.columns.get(id);
+      return column === undefined ? null : latest[column];
+    };
+    for (const state of this.activity.values()) {
+      const { widget, thresholds: [show, hide], pressure, direction } = state.rule;
+      let value: number | null;
+      let complete = true;
+      if (widget === "ram") {
+        if (pressure) {
+          value = read(MEMORY_PRESSURE_LEVEL);
+          if (value !== null && !PRESSURE_LEVELS.includes(value)) value = null;
+        } else {
+          const used = read("mem.used");
+          const total = this.metrics.get("mem.used")?.max;
+          value = used !== null && total !== undefined ? used / total : null;
+        }
+      } else if (widget === "net" || widget === "disk") {
+        const ids = widget === "net" ? WIDGET_METRICS.net[0].ids
+          : widgetSource({ latest, columns: this.columns, recent: this.recentRows(last) }, widget)?.ids;
+        if (!ids) value = null;
+        else if (direction !== undefined) value = read(ids[direction]);
+        else {
+          const first = read(ids[0]);
+          const second = read(ids[1]);
+          // A single busy lane proves activity, but quiet requires both readings.
+          complete = first !== null && second !== null;
+          value = first === null ? second : second === null ? first : Math.max(first, second);
+        }
+      } else {
+        value = read(widget);
+      }
+      if (value === null) {
+        state.streak = 0;
+        continue;
+      }
+      if (state.at === undefined || at - state.at >= STALE_MS) state.streak = 0;
+      state.at = at;
+      const qualifies = state.visible ? complete && value <= hide : value >= show;
+      state.streak = qualifies ? state.streak + 1 : 0;
+      if (state.streak === (state.visible ? 15 : 3)) {
+        state.visible = !state.visible;
+        state.streak = 0;
+      }
+    }
   }
 
   get sampleTime(): number | undefined {
     return this.sampledAt;
+  }
+
+  // Use companion ticks for source selection and local age for dashes and graph gaps.
+  private recentRows(last: number): HistoryRow[] {
+    const recent: HistoryRow[] = [];
+    for (let position = last; position > Math.max(0, last - 3); position--) {
+      const row = this.rows[position % HISTORY_SIZE];
+      if (row) recent.push(row);
+    }
+    return recent;
   }
 
   frame(now: number): Frame {
@@ -326,20 +454,12 @@ export class SampleWindow {
       if (distance < 0 || position <= 0) return undefined;
       return this.rows[position % HISTORY_SIZE];
     });
-    const recent: HistoryRow[] = [];
     const latest = this.sampledAt === undefined ? undefined : this.current;
-    // Use companion ticks for source selection and local age for dashes and graph gaps.
-    if (latest && this.step === 1) {
-      for (let position = this.last; position > Math.max(0, this.last - 3); position--) {
-        const row = this.rows[position % HISTORY_SIZE];
-        if (row) recent.push(row);
-      }
-    }
     return {
       current: age >= STALE_MS ? undefined : latest,
       latest,
       history,
-      recent,
+      recent: latest && this.step === 1 ? this.recentRows(this.last) : [],
       columns: this.columns,
       metrics: this.metrics,
       ramTotal: this.catalogue?.metrics.get("mem.used")?.max,
