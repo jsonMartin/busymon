@@ -27,7 +27,7 @@ test("firmware settings keep upgrade-safe defaults and expose both metrics and o
   expect(schema.fields.alerts.description).toContain("Restart BusyMon");
 });
 
-function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" = "full") {
+function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" | "three" = "full") {
   const firmware = globalThis as typeof globalThis & {
     __BUSY_ADDR__?: string;
     listen: typeof listen;
@@ -89,7 +89,9 @@ function alertApp(initial: Partial<typeof alert> = {}, layout: "full" | "split" 
     }
     if (url.pathname === "/api/version") return Response.json({ api_semver: "27.16.0" });
     if (url.pathname === "/api/apps/settings") return Response.json({ version: 1, values: {
-      page_1: { layout, slot_1: "gpu", slot_2: layout === "split" ? "ram" : "none" }, page_2: empty, page_3: empty,
+      gpu: { visibility: layout === "three" ? "balanced" : "always" },
+      page_1: layout === "three" ? { layout, slot_1: "cpu", slot_2: "gpu", slot_3: "ram" }
+        : { layout, slot_1: "gpu", slot_2: layout === "split" ? "ram" : "none" }, page_2: empty, page_3: empty,
       page_4: empty, page_5: empty, ...EMPTY_ADDED_PAGES, alerts: options,
     } });
     if (url.pathname === "/api/display/draw" && request.method === "POST") {
@@ -1215,6 +1217,26 @@ test.each(["old", "late"])("a startup clear that is %s cannot arm alerts before 
     expect(app.outputs).toEqual([...cleanup, "pulse", "play"]);
   } finally {
     first.resolve();
+    await app.dispose();
+  }
+});
+
+test("Hide when idle restores an expanded page after activity during an alert", async () => {
+  const app = alertApp({}, "three");
+  try {
+    await import("../src/main?idle-gpu-alert");
+    await Bun.sleep(0);
+    expect(app.display.size).toBe(2);
+    await app.advance(1000, 2, 0.95);
+    await app.advance(2000, 3, 0.95);
+    expect(app.display.get(TILE_IDS[0])).toEqual(expectedPulse);
+    await app.advance(3000, 4, 0.95);
+    expect(app.display.get(TILE_IDS[0])).toEqual(expectedPulse);
+    await Bun.sleep(2050);
+    expect(app.display.size).toBe(3);
+    expect(app.display.get(TILE_IDS[0])?.timeout).toBeUndefined();
+    expect(app.pulses).toHaveLength(1);
+  } finally {
     await app.dispose();
   }
 });

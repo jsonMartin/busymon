@@ -213,7 +213,9 @@ function main(): void {
       ? { ...renderMessage(event.metric === "cpu" ? ["CPU HIGH", `LIMIT ${rule.threshold}%`]
         : ["MEM PRESSURE", "CRITICAL"]), timeout: ALERT_BACKSTOP_SECONDS }
       : undefined;
-    const page = pages[pageIndex];
+    // Keep navigation, history collection and saved slots tied to the configured page.
+    const configured = pages[pageIndex];
+    const page = !demo && configured ? samples.visiblePage(configured, now) : configured;
     const offlineFor = now - noMacAt();
     const layout = pulse ? "alert" : welcomeUntil !== undefined || (!demo && (offlineFor >= 0 || demoDeclined)) ? "message"
       : toastAt !== undefined ? (rotating ? "rotate-on" : "rotate-off") : page?.layout ?? "full";
@@ -399,7 +401,10 @@ function main(): void {
       }
       pages = views;
       configureFeed();
-      redraw(clock());
+      // Let an in-flight poll paint its result or timeout. Repainting the previous
+      // sample here can flash dashes just before the new layout arrives.
+      const now = clock();
+      if (first || pollStarted === undefined || now - pollStarted >= LATE_MS) redraw(now);
       if (first) void tick().catch(report);
     } catch (error) {
       if (!stopped) report(error);
