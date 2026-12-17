@@ -4,9 +4,9 @@ The opening shot of the promo video uses BUSY's product photo of the BUSY Bar.
 
 Every image in the README and docs lives here under a fixed name. To swap one, replace the file and keep the name. Then update the caption and alt text for that image if what it shows has changed.
 
-## BusyMon 1.1.0
+## BusyMon 1.2.0
 
-The tour and feature images use simulated readings from the BUSY Bar Emulator. The tour uses the app's live display with a synthetic companion feed.
+The screenshots and feature images use simulated readings from the BUSY Bar Emulator. The tour was recorded with BusyMon 1.1.0 and a synthetic companion feed.
 
 | File | Where it appears | What it shows |
 | --- | --- | --- |
@@ -15,14 +15,14 @@ The tour and feature images use simulated readings from the BUSY Bar Emulator. T
 | `feature-colors.png` | README, “Why BusyMon” | The default gradient stays green through 30%, reaches amber at 50% and red at 85%. |
 | `feature-thresholds.png` | README, “Why BusyMon” | Custom CPU and GPU colors stay cyan through 20%, reach violet at 40% and pink at 60%. RAM keeps its default colors. |
 | `feature-layouts.png` | README and configuration guide | Centered three- and four-column pages, full-width RAM pressure history, a split page and a 2 × 2 grid. |
-| `screens/1.png` to `screens/11.png` | README and configuration guide | Screens 1–8 show default pages. Screens 9 and 10 show the NO MAC prompts. Screen 11 shows a custom full-width RAM pressure history page. |
+| `screens/1.png` to `screens/12.png` | README and configuration guide | Screens 1–8 show default pages. Screens 9 and 10 show the NO MAC prompts. Screen 11 shows a custom full-width RAM pressure history page. Screen 12 shows page 1 with the idle GPU hidden using the optional Balanced setting. |
 
 The CPU alert in the tour uses an 85% limit and a two-second sustain. Alerts are off by default. See [Threshold alerts](../configuration.md#threshold-alerts) for the settings.
 
 ## Regenerating the enlarged screenshots
 
 ```sh
-for i in 1 2 3 4 5 6 7 8 9 10 11; do
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
   magick bar/screenshots/$i.png -filter point -resize 1000% -strip docs/media/screens/$i.png
 done
 ```
