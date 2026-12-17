@@ -1,5 +1,5 @@
 use std::ffi::c_char;
-use std::process::Command;
+use std::process::{Command, Output};
 use std::ptr::null_mut;
 use std::time::Instant;
 
@@ -26,10 +26,15 @@ const CPU_STATES: usize = libc::CPU_STATE_MAX as usize;
 pub type CpuTicks = Vec<[u32; CPU_STATES]>;
 
 pub fn mac_identity() -> Option<(String, String)> {
-    let output = Command::new("/usr/sbin/sysctl")
-        .args(["-e", "machdep.cpu.brand_string", "hw.model"])
-        .output()
-        .ok()?;
+    mac_identity_with(Command::output)
+}
+
+fn mac_identity_with(
+    run: impl FnOnce(&mut Command) -> std::io::Result<Output>,
+) -> Option<(String, String)> {
+    let output =
+        run(Command::new("/usr/sbin/sysctl").args(["-e", "machdep.cpu.brand_string", "hw.model"]))
+            .ok()?;
     let text = std::str::from_utf8(&output.stdout).ok()?;
     // sysctl can return one named value even if the other key is unavailable.
     let value = |prefix| {
@@ -267,6 +272,44 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn sysctl_preserves_partial_identity_and_rejects_unusable_output() {
+        use std::os::unix::process::ExitStatusExt;
+
+        let read = |code, stdout: &[u8]| {
+            mac_identity_with(|cmd| {
+                assert_eq!(cmd.get_program(), "/usr/sbin/sysctl");
+                assert!(
+                    cmd.get_args()
+                        .eq(["-e", "machdep.cpu.brand_string", "hw.model"])
+                );
+                Ok(Output {
+                    status: std::process::ExitStatus::from_raw(code << 8),
+                    stdout: stdout.to_vec(),
+                    stderr: Vec::new(),
+                })
+            })
+        };
+        assert_eq!(
+            read(0, b"hw.model= model \nmachdep.cpu.brand_string=chip\n"),
+            Some(("chip".into(), "model".into()))
+        );
+        assert_eq!(
+            read(1, b"hw.model=model\n"),
+            Some((String::new(), "model".into()))
+        );
+        assert_eq!(
+            read(1, b"machdep.cpu.brand_string=chip\n"),
+            Some(("chip".into(), String::new()))
+        );
+        assert_eq!(read(0, b"hw.model= \nother=chip\n"), None);
+        assert_eq!(read(0, b"hw.model=\xff"), None);
+        assert_eq!(
+            mac_identity_with(|_| Err(std::io::ErrorKind::NotFound.into())),
+            None
+        );
+    }
 
     #[test]
     fn raw_system_power_uses_the_first_positive_sensor_for_the_machine() {
