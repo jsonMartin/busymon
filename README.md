@@ -22,10 +22,10 @@
 </p>
 
 <p align="center">
-  <img alt="BusyMon 1.1.0 shows CPU at 78%, GPU at 61% and RAM at 32% above their history graphs" src="docs/media/feature-live.png" width="860">
+  <img alt="BusyMon 1.2.0 shows CPU at 78%, GPU at 63% and RAM at 64% above their history graphs" src="docs/media/feature-live.png" width="860">
 </p>
 
-<p align="center"><sub>The default three-column page with simulated readings. <a href="docs/media/tour.gif">Watch the 30-second tour of RAM pressure history, alerts, layouts and the setup check.</a></sub></p>
+<p align="center"><sub>The default three-column page with simulated readings. <a href="docs/media/tour.gif">Watch the 30-second tour from version 1.1.</a></sub></p>
 
 > [!IMPORTANT]
 > **macOS on Apple Silicon is the only fully tested and supported platform. Linux and Windows support is coming soon and has not been fully tested yet.**
@@ -91,6 +91,7 @@ To install by hand, run `cargo install --git https://github.com/jsonMartin/busym
 - **A glance, not a window.** Your Mac's load sits on your desk in color, with no menu bar clutter and nothing to bring to the front.
 - **Color that means something.** CPU and GPU readings run from green through amber to red as the Mac works harder, and each graph column takes the color of its own reading.
 - **Make each page your own.** Put CPU and GPU side by side, or give RAM pressure history the full display to see when memory came under strain.
+- **More room for active graphs.** [Hide the GPU when idle](docs/configuration.md#hide-when-idle) so CPU and RAM share the page. The GPU returns when work picks up.
 - **Made for the Bar's controls.** Turn the dial to change pages, and press Start to turn rotation off or on.
 - **Private by design.** Readings travel over the Bar's USB link, and BusyMon sends no data to the internet.
 
@@ -128,6 +129,7 @@ Change BusyMon's settings on the Bar (start BusyMon and select **Setup**) or in 
 | --- | --- |
 | Each page's layout | Full width, split, three columns, four columns, or a 2 x 2 grid |
 | Each slot's widget | Any widget, including RAM pressure history, or empty |
+| Hide when idle | Always show CPU, GPU, RAM, Network and SSD by default, or choose when each appears |
 | Units | Network in bytes or bits per second, temperatures in Celsius or Fahrenheit, units shown or hidden |
 | Colors | Per widget: one fixed color, or your own low, mid and high colors and the levels where they start |
 | Rotation | Every 2 to 60 seconds, by page, by widget pair, or one widget at a time, with any page left out |

@@ -11,6 +11,7 @@ These are the steps in BUSY's guide, [Manage apps on BUSY Bar](https://docs.busy
 
 - [Pages and layouts](#pages-and-layouts)
 - [Widgets](#widgets)
+- [Hide when idle](#hide-when-idle)
 - [Units](#units)
 - [Colors and thresholds](#colors-and-thresholds)
 - [Threshold alerts](#threshold-alerts)
@@ -91,6 +92,32 @@ The BUSY Bar Emulator rendered these default BusyMon pages from simulated Mac re
 ![Full-width RAM pressure history with memory used and pressure above a gray shell and colored pressure core](media/screens/11.png)
 
 RAM pressure history is an optional widget. This custom full-width page shows it with simulated readings.
+
+## Hide when idle
+
+To give CPU and RAM more room on the first page, choose **Setup → GPU → Hide when idle → Balanced 15% / 5%**. The GPU appears after three consecutive readings at or above 15% and hides after fifteen at or below 5%. Readings between the two limits keep the current layout and restart the count.
+
+| GPU active | GPU idle |
+| --- | --- |
+| ![CPU, GPU and RAM in three columns](media/screens/1.png) | ![CPU and RAM expand to fill the page](media/screens/12.png) |
+
+The emulator shows simulated readings. The left image uses the default layout. The right uses the optional Balanced setting for GPU.
+
+Each widget starts at **Always show**. A choice applies across split, three-column and four-column pages with every slot filled and enabled. Hidden widgets keep collecting readings and return in their original order. If all would hide, the first fills the page. Full-width pages, grids, pair and single-widget rotation, and DEMO keep their layouts.
+
+| Preset | CPU or GPU | Network (MB/s) | SSD (MB/s) |
+| --- | --- | --- | --- |
+| Sensitive | 10% / 3% | 0.01 / 0.003 | 0.1 / 0.03 |
+| Balanced | 15% / 5% | 0.1 / 0.03 | 1 / 0.3 |
+| Heavy use | 30% / 10% | 1 / 0.3 | 10 / 3 |
+
+The first value shows the widget and the second hides it. Network and SSD use the busier direction by default. You can choose upload or download, or read or write, and the graph still shows both.
+
+**RAM** can follow memory pressure or the percentage of RAM used. For example, **Warning / Normal** shows RAM at Warning or higher and hides it after recovery to Normal. The same rule applies to RAM pressure history. Your RAM display and the separate Memory pressure widget stay unchanged.
+
+**Custom** uses whole percentage points for CPU, GPU and RAM used, or decimal KB/s for Network and SSD regardless of display units. Set the hide value below the show value. Invalid pairs keep the widget visible. These settings leave colors and alerts alone.
+
+Missing readings never count as zero. With hiding enabled, five seconds without usable data hides CPU, GPU, Network or SSD and keeps RAM visible. Choose **Always show** to restore a fixed column.
 
 ## Units
 
